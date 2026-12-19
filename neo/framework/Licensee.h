@@ -72,6 +72,11 @@ If you have questions concerning this license or the applicable additional terms
 // use a different major for each game
 #define ASYNC_PROTOCOL_MAJOR			1
 
+// doom3-pvp: bump this whenever snapshots, usercmds or entity networking change shape, so a
+// player on an older build is refused at connect instead of desyncing or crashing the host.
+// (2 = dual-wield 16-bit buttons, left weapon in snapshots, 10-bit clips, test bots)
+#define DOOM3PVP_NET_PROTOCOL			2
+
 // win32 info
 #define WIN32_CONSOLE_CLASS				"D3BFG_WinConsole"
 #define	WIN32_WINDOW_CLASS_NAME			"D3BFG"

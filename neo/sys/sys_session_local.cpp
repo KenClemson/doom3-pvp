@@ -109,7 +109,7 @@ struct netVersion_s
 {
 	netVersion_s()
 	{
-		idStr::snPrintf( string, sizeof( string ), "%s.%d", ENGINE_VERSION, BUILD_NUMBER );
+		idStr::snPrintf( string, sizeof( string ), "%s.%d.doom3pvp-net%d", ENGINE_VERSION, BUILD_NUMBER, DOOM3PVP_NET_PROTOCOL );
 	}
 	char	string[256];
 } netVersion;
