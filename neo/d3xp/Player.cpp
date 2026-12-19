@@ -1463,6 +1463,7 @@ idPlayer::idPlayer():
 	previousViewQuat( 0.0f, 0.0f, 0.0f, 1.0f ),
 	nextViewQuat( 0.0f, 0.0f, 0.0f, 1.0f ),
 	idealWeapon( -1 ),
+	idealWeaponLeft( -1 ),
 	serverOverridePositionTime( 0 ),
 	clientFireCount( 0 )
 {
@@ -1553,6 +1554,9 @@ idPlayer::idPlayer():
 	landTime				= 0;
 
 	currentWeapon			= -1;
+	currentWeaponLeft		= -1;	// dual-wield
+	clipLeft.Memset( 0xff );		// dual-wield: -1, a fresh clip the first time each gun goes in the left hand
+	leftHandAutoEquipped	= false;
 	previousWeapon			= -1;
 	weaponSwitchTime		=  0;
 	weaponEnabled			= true;
@@ -1730,6 +1734,19 @@ void idPlayer::SetupWeaponEntity()
 		//FlashlightOff();
 	}
 
+	// dual-wield: the left hand weapon entity
+	if( weaponLeft.GetEntity() )
+	{
+		weaponLeft.GetEntity()->HideWeapon();
+		weaponLeft.GetEntity()->Clear();
+	}
+	else if( !common->IsClient() )
+	{
+		weaponLeft = static_cast<idWeapon*>( gameLocal.SpawnEntityType( idWeapon::Type, NULL ) );
+		LinkLeftWeaponEntity();
+	}
+	currentWeaponLeft = -1;
+
 	for( w = 0; w < MAX_WEAPONS; w++ )
 	{
 		weap = spawnArgs.GetString( va( "def_weapon%d", w ) );
@@ -1758,6 +1775,11 @@ void idPlayer::Init()
 
 	currentWeapon			= -1;
 	idealWeapon				= -1;
+	// dual-wield
+	currentWeaponLeft		= -1;
+	idealWeaponLeft			= -1;
+	clipLeft.Memset( 0xff );
+	leftHandAutoEquipped	= false;
 	previousWeapon			= -1;
 	weaponSwitchTime		= 0;
 	weaponEnabled			= true;
@@ -2291,6 +2313,9 @@ idPlayer::~idPlayer()
 
 	delete flashlight.GetEntity();
 	flashlight = NULL;
+
+	delete weaponLeft.GetEntity();	// dual-wield
+	weaponLeft = NULL;
 
 	if( enviroSuitLight.IsValid() )
 	{
@@ -2988,6 +3013,7 @@ void idPlayer::Restart()
 		// Otherwise, its owner might not be set after the map restart, which causes asserts and crashes.
 		weapon = NULL;
 		flashlight = NULL;
+		weaponLeft = NULL;	// dual-wield
 		enviroSuitLight = NULL;
 		Init();
 	}
@@ -3674,6 +3700,10 @@ void idPlayer::EnterCinematic()
 	{
 		flashlight.GetEntity()->EnterCinematic();
 	}
+	if( weaponLeft.GetEntity() && weaponLeft.GetEntity()->IsLinked() )
+	{
+		weaponLeft.GetEntity()->EnterCinematic();	// dual-wield
+	}
 
 	AI_FORWARD		= false;
 	AI_BACKWARD		= false;
@@ -3713,6 +3743,10 @@ void idPlayer::ExitCinematic()
 	if( flashlight.GetEntity() )
 	{
 		flashlight.GetEntity()->ExitCinematic();
+	}
+	if( weaponLeft.GetEntity() && weaponLeft.GetEntity()->IsLinked() )
+	{
+		weaponLeft.GetEntity()->ExitCinematic();	// dual-wield
 	}
 
 	// long cinematics would have surpassed the healthTakeTime, causing the player to take damage
@@ -3822,6 +3856,10 @@ void idPlayer::StopFiring()
 	if( weapon.GetEntity() )
 	{
 		weapon.GetEntity()->EndAttack();
+	}
+	if( weaponLeft.GetEntity() && weaponLeft.GetEntity()->IsLinked() )
+	{
+		weaponLeft.GetEntity()->EndAttack();	// dual-wield
 	}
 }
 
@@ -5080,6 +5118,12 @@ void idPlayer::Reload()
 	{
 		weapon.GetEntity()->Reload();
 	}
+
+	// dual-wield: reload reloads both hands
+	if( weaponLeft.GetEntity() && weaponLeft.GetEntity()->IsLinked() && currentWeaponLeft >= 0 )
+	{
+		weaponLeft.GetEntity()->Reload();
+	}
 }
 
 /*
@@ -5721,14 +5765,21 @@ void idPlayer::Weapon_Combat()
 	}
 
 	// check for attack
+	// dual-wield: with nothing in the left hand, or a two-handed weapon out,
+	// the left hand button fires the right hand weapon too
+	int attackButtons = BUTTON_ATTACK;
+	if( ( currentWeaponLeft < 0 && idealWeaponLeft.Get() < 0 ) || IsTwoHandedWeapon( currentWeapon ) )
+	{
+		attackButtons |= BUTTON_ATTACK2;
+	}
 	AI_WEAPON_FIRED = false;
 	if( !influenceActive )
 	{
-		if( ( usercmd.buttons & BUTTON_ATTACK ) && !weaponGone )
+		if( ( usercmd.buttons & attackButtons ) && !weaponGone )
 		{
 			FireWeapon();
 		}
-		else if( oldButtons & BUTTON_ATTACK )
+		else if( oldButtons & attackButtons )
 		{
 			AI_ATTACK_HELD = false;
 			weapon.GetEntity()->EndAttack();
@@ -5884,8 +5935,24 @@ void idPlayer::Weapon_GUI()
 idPlayer::UpdateWeapon
 ===============
 */
+idCVar g_testAttack( "g_testAttack", "0", CVAR_GAME | CVAR_INTEGER | CVAR_CHEAT, "developer testing: hold fire for the local player (1 = right hand, 2 = left hand, 3 = both)" );
+
 void idPlayer::UpdateWeapon()
 {
+	bool leftCombatAllowed = false;	// dual-wield
+
+	if( g_testAttack.GetInteger() != 0 && IsLocallyControlled() )
+	{
+		if( g_testAttack.GetInteger() & 1 )
+		{
+			usercmd.buttons |= BUTTON_ATTACK;
+		}
+		if( g_testAttack.GetInteger() & 2 )
+		{
+			usercmd.buttons |= BUTTON_ATTACK2;
+		}
+	}
+
 	if( health <= 0 )
 	{
 		return;
@@ -5949,15 +6016,295 @@ void idPlayer::UpdateWeapon()
 	else
 	{
 		Weapon_Combat();
+		leftCombatAllowed = true;
 	}
 
 	if( hiddenWeapon )
 	{
 		weapon.GetEntity()->LowerWeapon();
+		leftCombatAllowed = false;
 	}
 
 	// update weapon state, particles, dlights, etc
 	weapon.GetEntity()->PresentWeapon( CanShowWeaponViewmodel() );
+
+	// dual-wield: the left hand
+	UpdateLeftWeapon( leftCombatAllowed );
+}
+
+/*
+===============
+idPlayer::LinkLeftWeaponEntity
+
+dual-wield: make the left hand weapon entity ours and put it in the left hand.
+Runs on the server when it spawns the entity, and on clients when the snapshot links it.
+===============
+*/
+void idPlayer::LinkLeftWeaponEntity()
+{
+	idWeapon* left = weaponLeft.GetEntity();
+	if( left == NULL )
+	{
+		return;
+	}
+	if( left->GetOwner() == NULL )
+	{
+		left->SetLeftHandOwner( this );
+	}
+	left->SetHand( WEAPON_HAND_LEFT );
+}
+
+/*
+===============
+idPlayer::CanHoldInLeftHand
+
+dual-wield: owned weapons can go in the left hand, except the special ones.
+A weapon def can also opt out with "dualWieldable" "0" (for two-handed weapons).
+===============
+*/
+bool idPlayer::CanHoldInLeftHand( int weaponNum ) const
+{
+	if( weaponNum < 0 || weaponNum >= MAX_WEAPONS )
+	{
+		return false;
+	}
+	if( ( inventory.weapons & ( 1 << weaponNum ) ) == 0 )
+	{
+		return false;
+	}
+
+	const char* weaponName = spawnArgs.GetString( va( "def_weapon%d", weaponNum ) );
+	if( weaponName[0] == '\0' )
+	{
+		return false;
+	}
+
+	static const char* notInLeftHand[] =
+	{
+		"weapon_fists", "weapon_pda", "weapon_flashlight", "weapon_soulcube", "weapon_bloodstone", "weapon_grabber", NULL
+	};
+	for( int i = 0; notInLeftHand[ i ] != NULL; i++ )
+	{
+		if( idStr::Icmpn( weaponName, notInLeftHand[ i ], idStr::Length( notInLeftHand[ i ] ) ) == 0 )
+		{
+			return false;
+		}
+	}
+
+	return !IsTwoHandedWeapon( weaponNum );
+}
+
+/*
+===============
+idPlayer::IsTwoHandedWeapon
+
+dual-wield: weapons whose def says "dualWieldable" "0" need both hands
+(the grenade throw, chaingun, rocket launcher, BFG, chainsaw)
+===============
+*/
+bool idPlayer::IsTwoHandedWeapon( int weaponNum ) const
+{
+	if( weaponNum < 0 || weaponNum >= MAX_WEAPONS )
+	{
+		return false;
+	}
+	const char* weaponName = spawnArgs.GetString( va( "def_weapon%d", weaponNum ) );
+	if( weaponName[0] == '\0' )
+	{
+		return false;
+	}
+	if( idStr::Icmpn( weaponName, "weapon_fists", 12 ) == 0 )
+	{
+		return true;	// both fists are on screen
+	}
+	const idDeclEntityDef* weaponDef = gameLocal.FindEntityDef( weaponName, false );
+	return ( weaponDef != NULL && !weaponDef->dict.GetBool( "dualWieldable", "1" ) );
+}
+
+/*
+===============
+idPlayer::SelectLeftWeapon
+
+dual-wield: put a weapon in the left hand. Choosing the one already there empties the hand.
+===============
+*/
+void idPlayer::SelectLeftWeapon( int weaponNum )
+{
+	if( !weaponEnabled || spectating || gameLocal.inCinematic || health < 0 )
+	{
+		return;
+	}
+	if( !CanHoldInLeftHand( weaponNum ) )
+	{
+		return;
+	}
+	idealWeaponLeft = ( idealWeaponLeft.Get() == weaponNum ) ? -1 : weaponNum;
+	leftHandAutoEquipped = true;
+}
+
+/*
+===============
+idPlayer::NextLeftWeapon
+
+dual-wield: cycle the left hand through the weapons it can hold, then empty
+===============
+*/
+void idPlayer::NextLeftWeapon()
+{
+	if( !weaponEnabled || spectating || gameLocal.inCinematic || health < 0 )
+	{
+		return;
+	}
+	int w = idealWeaponLeft.Get();
+	for( int i = 0; i <= MAX_WEAPONS; i++ )
+	{
+		w++;
+		if( w >= MAX_WEAPONS )
+		{
+			w = -1;
+			break;
+		}
+		if( CanHoldInLeftHand( w ) )
+		{
+			break;
+		}
+	}
+	idealWeaponLeft = w;
+	leftHandAutoEquipped = true;
+}
+
+/*
+===============
+idPlayer::SwapHands
+
+dual-wield: swap the right and left hand weapons
+===============
+*/
+void idPlayer::SwapHands()
+{
+	if( !weaponEnabled || spectating || gameLocal.inCinematic || health < 0 )
+	{
+		return;
+	}
+	const int right = idealWeapon.Get();
+	const int left = idealWeaponLeft.Get();
+	if( left < 0 )
+	{
+		return;		// nothing to swap into the right hand
+	}
+	idealWeaponLeft = CanHoldInLeftHand( right ) ? right : -1;
+	idealWeapon = left;
+	leftHandAutoEquipped = true;
+}
+
+/*
+===============
+idPlayer::UpdateLeftWeapon
+
+dual-wield: switch, fire and present the left hand weapon. Mirrors Weapon_Combat
+for the main weapon, but fires on BUTTON_ATTACK2 and keeps its own clips.
+===============
+*/
+void idPlayer::UpdateLeftWeapon( bool combatAllowed )
+{
+	idWeapon* left = weaponLeft.GetEntity();
+	if( left == NULL || left->GetOwner() != this )
+	{
+		return;
+	}
+	if( common->IsClient() && !left->IsWorldModelReady() )
+	{
+		return;
+	}
+
+	// multiplayer players start with a weapon in the left hand too (player def "dualwield_start_left")
+	if( !leftHandAutoEquipped && common->IsMultiplayer() )
+	{
+		const char* startLeft = spawnArgs.GetString( "dualwield_start_left", "" );
+		const int startSlot = startLeft[0] ? SlotForWeapon( startLeft ) : -1;
+		if( startSlot < 0 )
+		{
+			leftHandAutoEquipped = true;
+		}
+		else if( CanHoldInLeftHand( startSlot ) )
+		{
+			idealWeaponLeft = startSlot;
+			leftHandAutoEquipped = true;
+		}
+	}
+
+	// lost the weapon (dropped, stolen, respawned without it)
+	if( idealWeaponLeft.Get() >= 0 && !CanHoldInLeftHand( idealWeaponLeft.Get() ) )
+	{
+		idealWeaponLeft = -1;
+	}
+
+	const int ideal = idealWeaponLeft.Get();
+	if( ideal != currentWeaponLeft )
+	{
+		const bool holstered = ( currentWeaponLeft < 0 ) || !left->IsLinked() || left->IsHolstered();
+		if( !holstered && left->IsReady() )
+		{
+			left->EndAttack();
+			left->PutAway();
+		}
+		if( holstered )
+		{
+			if( currentWeaponLeft >= 0 && left->IsLinked() )
+			{
+				clipLeft[ currentWeaponLeft ] = left->AmmoInClip();
+			}
+			currentWeaponLeft = ideal;
+			if( ideal < 0 )
+			{
+				left->HideWeapon();
+				left->Clear();
+			}
+			else
+			{
+				left->GetWeaponDef( spawnArgs.GetString( va( "def_weapon%d", ideal ) ), clipLeft[ ideal ] );
+				left->Raise();
+			}
+		}
+	}
+
+	if( currentWeaponLeft < 0 || !left->IsLinked() )
+	{
+		return;
+	}
+
+	// a two-handed weapon in the right hand (or on its way in) needs the left hand too
+	const bool rightNeedsBothHands = IsTwoHandedWeapon( currentWeapon ) || IsTwoHandedWeapon( idealWeapon.Get() );
+
+	if( !combatAllowed || influenceActive || !weaponEnabled || gameLocal.inCinematic || privateCameraView || hiddenWeapon || rightNeedsBothHands )
+	{
+		left->EndAttack();
+		left->LowerWeapon();
+	}
+	else
+	{
+		left->RaiseWeapon();
+		if( ideal == currentWeaponLeft && left->IsHolstered() )
+		{
+			left->Raise();
+		}
+
+		if( ( usercmd.buttons & BUTTON_ATTACK2 ) && !weaponGone )
+		{
+			if( left->IsReady() && ( g_infiniteAmmo.GetBool() || left->AmmoInClip() || left->AmmoAvailable() ) )
+			{
+				left->BeginAttack();
+			}
+		}
+		else if( oldButtons & BUTTON_ATTACK2 )
+		{
+			left->EndAttack();
+		}
+	}
+
+	clipLeft[ currentWeaponLeft ] = left->AmmoInClip();
+
+	left->PresentWeapon( CanShowWeaponViewmodel() );
 }
 
 // RB
@@ -6346,7 +6693,7 @@ void idPlayer::UpdateSpectating()
 	{
 		SpectateCycle();
 	}
-	else if( usercmd.buttons & BUTTON_ATTACK )
+	else if( usercmd.buttons & ( BUTTON_ATTACK | BUTTON_ATTACK2 ) )	// dual-wield: either hand joins
 	{
 		wantSpectate = false;
 	}
@@ -7624,6 +7971,14 @@ void idPlayer::Spectate( bool spectate, bool force )
 		Hide();
 		Event_DisableWeapon();
 
+		// dual-wield: spectators hold nothing in the left hand
+		if( weaponLeft.GetEntity() )
+		{
+			weaponLeft.GetEntity()->HideWeapon();
+			weaponLeft.GetEntity()->Clear();
+		}
+		currentWeaponLeft = -1;
+
 		// Raise me up by a little bit. if i'm the local client.
 		if( IsLocallyControlled() )
 		{
@@ -7638,6 +7993,7 @@ void idPlayer::Spectate( bool spectate, bool force )
 	{
 		// put everything back together again
 		currentWeapon = -1;	// to make sure the def will be loaded if necessary
+		currentWeaponLeft = -1;	// dual-wield
 		Show();
 		Event_EnableWeapon();
 		idLib::Printf( "DMP _ GENERAL :> Player %d Not Spectating \n", entityNumber );
@@ -7722,6 +8078,29 @@ idPlayer::PerformImpulse
 void idPlayer::PerformImpulse( int impulse )
 {
 	bool isIntroMap = ( idStr::FindText( gameLocal.GetMapFileName(), "mars_city1" ) >= 0 );
+
+	// dual-wield: left hand impulses
+	if( impulse >= IMPULSE_LEFT_0 && impulse <= IMPULSE_LEFT_12 && !isIntroMap )
+	{
+		SelectLeftWeapon( impulse - IMPULSE_LEFT_0 );
+		return;
+	}
+	if( impulse == IMPULSE_SWAP_HANDS && !isIntroMap )
+	{
+		SwapHands();
+		return;
+	}
+	if( impulse == IMPULSE_LEFT_NEXT && !isIntroMap )
+	{
+		NextLeftWeapon();
+		return;
+	}
+	if( impulse == IMPULSE_LEFT_EMPTY && !isIntroMap )
+	{
+		idealWeaponLeft = -1;
+		leftHandAutoEquipped = true;
+		return;
+	}
 
 	// Normal 1 - 0 Keys.
 	if( impulse >= IMPULSE_0 && impulse <= IMPULSE_12 && !isIntroMap )
@@ -7896,7 +8275,7 @@ void idPlayer::EvaluateControls()
 		if( common->IsMultiplayer() )
 		{
 			// in MP, idMultiplayerGame decides spawns
-			if( ( gameLocal.time > minRespawnTime ) && ( usercmd.buttons & BUTTON_ATTACK ) )
+			if( ( gameLocal.time > minRespawnTime ) && ( usercmd.buttons & ( BUTTON_ATTACK | BUTTON_ATTACK2 ) ) )	// dual-wield: either hand respawns
 			{
 				forceRespawn = true;
 			}
@@ -9644,6 +10023,11 @@ void idPlayer::Killed( idEntity* inflictor, idEntity* attacker, int damage, cons
 
 	// get rid of weapon
 	weapon.GetEntity()->OwnerDied();
+	if( weaponLeft.GetEntity() )
+	{
+		weaponLeft.GetEntity()->OwnerDied();	// dual-wield
+	}
+	currentWeaponLeft = -1;
 
 	// In multiplayer, get rid of the flashlight, or other players
 	// will see it floating after the player is dead.
@@ -11876,6 +12260,8 @@ void idPlayer::WriteToSnapshot( idBitMsg& msg ) const
 	msg.WriteBits( inventory.weapons, MAX_WEAPONS );
 	msg.WriteBits( weapon.GetSpawnId(), 32 );
 	msg.WriteBits( flashlight.GetSpawnId(), 32 );
+	msg.WriteBits( weaponLeft.GetSpawnId(), 32 );												// dual-wield
+	msg.WriteBits( idealWeaponLeft.Get() + 1, idMath::BitsForInteger( MAX_WEAPONS + 1 ) );		// dual-wield, -1 = empty
 	msg.WriteBits( spectator, idMath::BitsForInteger( MAX_CLIENTS ) );
 	msg.WriteBits( lastHitToggle, 1 );
 	msg.WriteBits( weaponGone, 1 );
@@ -11894,7 +12280,7 @@ void idPlayer::WriteToSnapshot( idBitMsg& msg ) const
 	msg.WriteBits( AI_WEAPON_FIRED, 1 );
 	msg.WriteBits( AI_ATTACK_HELD, 1 );
 
-	msg.WriteByte( usercmd.buttons );
+	msg.WriteUShort( usercmd.buttons );		// dual-wield: 16-bit buttons
 	msg.WriteBits( usercmd.forwardmove, -8 );
 	msg.WriteBits( usercmd.rightmove, -8 );
 
@@ -11938,6 +12324,8 @@ void idPlayer::ReadFromSnapshot( const idBitMsg& msg )
 	inventory.weapons = msg.ReadBits( MAX_WEAPONS );
 	weaponSpawnId = msg.ReadBits( 32 );
 	flashlightSpawnId = msg.ReadBits( 32 );
+	const int weaponLeftSpawnId = msg.ReadBits( 32 );												// dual-wield
+	const int snapshotIdealWeaponLeft = msg.ReadBits( idMath::BitsForInteger( MAX_WEAPONS + 1 ) ) - 1;	// dual-wield
 	spectator = msg.ReadBits( idMath::BitsForInteger( MAX_CLIENTS ) );
 	newHitToggle = msg.ReadBits( 1 ) != 0;
 	weaponGone = msg.ReadBits( 1 ) != 0;
@@ -11957,7 +12345,7 @@ void idPlayer::ReadFromSnapshot( const idBitMsg& msg )
 	bool snapShotFired = msg.ReadBool();
 	bool snapShotAttackHeld = msg.ReadBool();
 
-	byte snapshotButtons = msg.ReadByte();
+	uint16 snapshotButtons = ( uint16 )msg.ReadUShort();		// dual-wield: 16-bit buttons
 	signed char snapshotForward = msg.ReadBits( -8 );
 	signed char snapshotRight = msg.ReadBits( -8 );
 
@@ -12003,6 +12391,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsg& msg )
 		}
 	}
 
+	// dual-wield
+	if( weaponLeft.SetSpawnId( weaponLeftSpawnId ) )
+	{
+		LinkLeftWeaponEntity();
+		currentWeaponLeft = -1;
+	}
+	idealWeaponLeft.UpdateFromSnapshot( snapshotIdealWeaponLeft, GetEntityNumber() );
+
 	/*
 	// if not a local client
 	if ( !IsLocallyControlled() ) {
@@ -12044,6 +12440,11 @@ void idPlayer::ReadFromSnapshot( const idBitMsg& msg )
 		{
 			weapon.GetEntity()->OwnerDied();
 		}
+		if( weaponLeft.GetEntity() )
+		{
+			weaponLeft.GetEntity()->OwnerDied();	// dual-wield
+		}
+		currentWeaponLeft = -1;
 		if( flashlight.GetEntity() )
 		{
 			FlashlightOff();

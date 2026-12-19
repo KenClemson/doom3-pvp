@@ -185,6 +185,7 @@ entityDef ammo_shells_small_mp {
 ***********************************************************************/
 
 entityDef weapon_chainsaw_mp {
+	"dualWieldable"			"0"	// dual-wield: two-handed, the left hand gun goes down while this is out
 	"inherit"			"weapon_chainsaw"
 }
 
@@ -277,6 +278,7 @@ entityDef moveable_item_machinegun_mp {
 }
 
 entityDef weapon_chaingun_mp {
+	"dualWieldable"			"0"	// dual-wield: two-handed, the left hand gun goes down while this is out
 	"inherit"			"weapon_chaingun"
 	"spread"			"1"
 	"inv_ammo_belt"		"150"			// rapidfire: was 60
@@ -301,6 +303,7 @@ entityDef moveable_item_chaingun_mp {
 }
 
 entityDef weapon_handgrenade_mp {
+	"dualWieldable"			"0"	// dual-wield: two-handed, the left hand gun goes down while this is out
 	"inherit"			"weapon_handgrenade"
 }
 
@@ -337,6 +340,7 @@ entityDef moveable_item_plasmagun_mp {
 }
 
 entityDef weapon_rocketlauncher_mp {
+	"dualWieldable"			"0"	// dual-wield: two-handed, the left hand gun goes down while this is out
 	"inherit"			"weapon_rocketlauncher"
 	"model"				"models/weapons/rocketlauncher/mp_rocketlauncher.lwo"
 	"fireRate"			"0.35"			// rapidfire: was 1
@@ -356,6 +360,7 @@ entityDef moveable_item_rocketlauncher_mp {
 }
 
 entityDef weapon_bfg_mp {
+	"dualWieldable"			"0"	// dual-wield: two-handed, the left hand gun goes down while this is out
 	"inherit"			"weapon_bfg"
 }
 
@@ -418,7 +423,24 @@ entityDef player_doommarine_mp {
 	"deplete_armor"						"100"	// deplete the armor when above this
 	"deplete_rate"						"1.5"	// every x seconds
 	"deplete_ammount"					"2"		// how much
-	"weapon"							"weapon_fists,weapon_pistol,weapon_machinegun,weapon_handgrenade"
+	"weapon"							"weapon_fists,weapon_pistol,weapon_machinegun,weapon_handgrenade,weapon_sword,weapon_mace"	// doom3-pvp: + sword, mace
+
+	// doom3-pvp: swords and maces in the empty weapon slots 4 and 11
+	"def_weapon4"						"weapon_sword"
+	"weapon4_best"						"0"
+	"weapon4_cycle"						"1"
+	"weapon4_toggle"					"0"
+	"weapon4_allowempty"				"1"
+	"weapon4_visible"					"1"
+	"def_weapon11"						"weapon_mace"
+	"weapon11_best"						"0"
+	"weapon11_cycle"					"1"
+	"weapon11_toggle"					"0"
+	"weapon11_allowempty"				"1"
+	"weapon11_visible"					"1"
+
+	// doom3-pvp dual-wield: what goes in the left hand at spawn ("" for nothing)
+	"dualwield_start_left"				"weapon_sword"
 	"ammo_grenades"						"2"
 	"ammo_clip"							"90"
 	"damage_scale head"					"2"

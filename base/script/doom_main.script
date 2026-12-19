@@ -30,6 +30,7 @@ scriptEvent	void	launchHomingMissile();
 
 // weapons
 #include "script/weapon_fists.script"
+#include "script/weapon_melee.script"		// doom3-pvp swords and maces
 #include "script/weapon_pistol.script"
 #include "script/weapon_shotgun.script"
 #include "script/weapon_machinegun.script"

@@ -812,7 +812,7 @@ idSaveGame::WriteUsercmd
 */
 void idSaveGame::WriteUsercmd( const usercmd_t& usercmd )
 {
-	WriteByte( usercmd.buttons );
+	WriteByte( ( byte )( usercmd.buttons & 0xFF ) );	// dual-wield: savegames keep the low 8 button bits (format unchanged)
 	WriteSignedChar( usercmd.forwardmove );
 	WriteSignedChar( usercmd.rightmove );
 	WriteShort( usercmd.angles[0] );
@@ -1717,7 +1717,9 @@ idRestoreGame::ReadUsercmd
 */
 void idRestoreGame::ReadUsercmd( usercmd_t& usercmd )
 {
-	ReadByte( usercmd.buttons );
+	byte savedButtons;
+	ReadByte( savedButtons );	// dual-wield: savegames keep the low 8 button bits (format unchanged)
+	usercmd.buttons = savedButtons;
 	ReadSignedChar( usercmd.forwardmove );
 	ReadSignedChar( usercmd.rightmove );
 	ReadShort( usercmd.angles[0] );

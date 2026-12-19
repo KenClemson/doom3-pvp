@@ -2150,6 +2150,94 @@ EXCEPTION_DISPOSITION __cdecl _except_handler( struct _EXCEPTION_RECORD* Excepti
 
 /*
 ==================
+Win_CrashFilter
+
+doom3-pvp: on a crash, write the call stack to RBDoom3BFG-crash.txt next to the exe
+(and to the console log), so crashes can be reported and fixed.
+==================
+*/
+#include <dbghelp.h>
+#pragma comment( lib, "dbghelp.lib" )
+
+static LONG WINAPI Win_CrashFilter( EXCEPTION_POINTERS* info )
+{
+	char path[ MAX_PATH ];
+	GetModuleFileNameA( NULL, path, sizeof( path ) );
+	char* slash = strrchr( path, '\\' );
+	if( slash != NULL )
+	{
+		slash[ 1 ] = '\0';
+	}
+	strcat_s( path, sizeof( path ), "RBDoom3BFG-crash.txt" );
+
+	FILE* f = NULL;
+	fopen_s( &f, path, "w" );
+
+	char line[ 1024 ];
+	const HMODULE exeBase = GetModuleHandleA( NULL );
+	sprintf_s( line, sizeof( line ), "CRASH: exception 0x%08X at address %p (exe base %p)\n",
+			   ( unsigned int )info->ExceptionRecord->ExceptionCode, info->ExceptionRecord->ExceptionAddress, ( void* )exeBase );
+	if( f )
+	{
+		fputs( line, f );
+	}
+	OutputDebugStringA( line );
+
+	HANDLE process = GetCurrentProcess();
+	HANDLE thread = GetCurrentThread();
+	SymSetOptions( SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS );
+	SymInitialize( process, NULL, TRUE );
+
+	CONTEXT context = *info->ContextRecord;
+	STACKFRAME64 frame = {};
+	frame.AddrPC.Offset = context.Rip;
+	frame.AddrPC.Mode = AddrModeFlat;
+	frame.AddrFrame.Offset = context.Rbp;
+	frame.AddrFrame.Mode = AddrModeFlat;
+	frame.AddrStack.Offset = context.Rsp;
+	frame.AddrStack.Mode = AddrModeFlat;
+
+	for( int depth = 0; depth < 48; depth++ )
+	{
+		if( !StackWalk64( IMAGE_FILE_MACHINE_AMD64, process, thread, &frame, &context, NULL, SymFunctionTableAccess64, SymGetModuleBase64, NULL ) || frame.AddrPC.Offset == 0 )
+		{
+			break;
+		}
+
+		char symbolBuffer[ sizeof( SYMBOL_INFO ) + 256 ] = {};
+		SYMBOL_INFO* symbol = ( SYMBOL_INFO* )symbolBuffer;
+		symbol->SizeOfStruct = sizeof( SYMBOL_INFO );
+		symbol->MaxNameLen = 255;
+		DWORD64 symbolOffset = 0;
+		const char* name = SymFromAddr( process, frame.AddrPC.Offset, &symbolOffset, symbol ) ? symbol->Name : "?";
+
+		IMAGEHLP_LINE64 lineInfo = {};
+		lineInfo.SizeOfStruct = sizeof( lineInfo );
+		DWORD lineOffset = 0;
+		if( SymGetLineFromAddr64( process, frame.AddrPC.Offset, &lineOffset, &lineInfo ) )
+		{
+			sprintf_s( line, sizeof( line ), "  %2d %s  (%s:%u)\n", depth, name, lineInfo.FileName, ( unsigned int )lineInfo.LineNumber );
+		}
+		else
+		{
+			sprintf_s( line, sizeof( line ), "  %2d %s  [exe+0x%llx]\n", depth, name, ( unsigned long long )( frame.AddrPC.Offset - ( DWORD64 )exeBase ) );
+		}
+		if( f )
+		{
+			fputs( line, f );
+		}
+		OutputDebugStringA( line );
+	}
+
+	if( f )
+	{
+		fclose( f );
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+/*
+==================
 WinMain
 ==================
 */
@@ -2157,6 +2245,8 @@ int WINAPI WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 {
 
 	const HCURSOR hcurSave = ::SetCursor( LoadCursor( 0, IDC_WAIT ) );
+
+	SetUnhandledExceptionFilter( Win_CrashFilter );	// doom3-pvp: crash reports
 
 	Sys_SetPhysicalWorkMemory( 192 << 20, 1024 << 20 );
 

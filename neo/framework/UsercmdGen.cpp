@@ -129,6 +129,7 @@ userCmdString_t	userCmdStrings[] =
 	{ "_zoom",			UB_ZOOM },
 	{ "_showScores",	UB_SHOWSCORES },
 	{ "_use",			UB_USE },
+	{ "_attack2",		UB_ATTACK2 },		// dual-wield: left hand fire
 
 	{ "_impulse0",		UB_IMPULSE0 },
 	{ "_impulse1",		UB_IMPULSE1 },
@@ -162,6 +163,23 @@ userCmdString_t	userCmdStrings[] =
 	{ "_impulse29",		UB_IMPULSE29 },
 	{ "_impulse30",		UB_IMPULSE30 },
 	{ "_impulse31",		UB_IMPULSE31 },
+	// dual-wield: left hand impulses
+	{ "_impulse32",		UB_IMPULSE32 },
+	{ "_impulse33",		UB_IMPULSE33 },
+	{ "_impulse34",		UB_IMPULSE34 },
+	{ "_impulse35",		UB_IMPULSE35 },
+	{ "_impulse36",		UB_IMPULSE36 },
+	{ "_impulse37",		UB_IMPULSE37 },
+	{ "_impulse38",		UB_IMPULSE38 },
+	{ "_impulse39",		UB_IMPULSE39 },
+	{ "_impulse40",		UB_IMPULSE40 },
+	{ "_impulse41",		UB_IMPULSE41 },
+	{ "_impulse42",		UB_IMPULSE42 },
+	{ "_impulse43",		UB_IMPULSE43 },
+	{ "_impulse44",		UB_IMPULSE44 },
+	{ "_impulse45",		UB_IMPULSE45 },
+	{ "_impulse46",		UB_IMPULSE46 },
+	{ "_impulse47",		UB_IMPULSE47 },
 
 	{ NULL,				UB_NONE },
 };
@@ -1068,6 +1086,12 @@ void idUsercmdGenLocal::CmdButtons()
 		cmd.buttons |= BUTTON_ATTACK;
 	}
 
+	// dual-wield: left hand attack button
+	if( ButtonState( UB_ATTACK2 ) )
+	{
+		cmd.buttons |= BUTTON_ATTACK2;
+	}
+
 	// check the use button
 	if( ButtonState( UB_USE ) )
 	{
@@ -1322,9 +1346,16 @@ void idUsercmdGenLocal::Key( int keyNum, bool down )
 		buttonState[ action ]++;
 		if( !Inhibited() )
 		{
-			if( action >= UB_IMPULSE0 && action <= UB_IMPULSE31 )
+			if( action >= UB_IMPULSE0 && action <= UB_IMPULSE47 )
 			{
 				cmd.impulse = action - UB_IMPULSE0;
+
+				// dual-wield: Shift + a weapon key puts that weapon in the left hand
+				if( cmd.impulse <= IMPULSE_12 && keyNum < K_JOY1 &&
+						( idKeyInput::IsDown( K_LSHIFT ) || idKeyInput::IsDown( K_RSHIFT ) ) )
+				{
+					cmd.impulse += IMPULSE_LEFT_0;
+				}
 				cmd.impulseSequence++;
 			}
 		}

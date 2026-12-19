@@ -58,6 +58,16 @@ class idPlayer;
 
 static const int LIGHTID_WORLD_MUZZLE_FLASH = 1;
 static const int LIGHTID_VIEW_MUZZLE_FLASH = 100;
+// dual-wield: the left hand weapon gets its own muzzle flash light ids so the two hands don't collide
+static const int LIGHTID_WORLD_MUZZLE_FLASH_LEFT = 200;
+static const int LIGHTID_VIEW_MUZZLE_FLASH_LEFT = 300;
+
+// dual-wield: which hand an idWeapon is held in
+enum weaponHand_t
+{
+	WEAPON_HAND_RIGHT = 0,
+	WEAPON_HAND_LEFT = 1
+};
 
 class idMoveableItem;
 
@@ -97,6 +107,7 @@ public:
 	idPlayer*				GetOwner();
 	virtual bool			ShouldConstructScriptObjectAtSpawn() const;
 	void					SetFlashlightOwner( idPlayer* owner );
+	void					SetLeftHandOwner( idPlayer* owner );	// dual-wield
 
 	static void				CacheWeapon( const char* weaponName );
 
@@ -173,6 +184,18 @@ public:
 	void					FlashlightOn();
 	void					FlashlightOff();
 
+	// dual-wield: a left hand weapon is drawn mirrored on the left side of the view
+	// and its world model is held in the player's left hand
+	void					SetHand( weaponHand_t newHand );
+	weaponHand_t			GetHand() const
+	{
+		return hand;
+	}
+	bool					IsLeftHand() const
+	{
+		return hand == WEAPON_HAND_LEFT;
+	}
+
 	// Ammo
 	static ammo_t			GetAmmoNumForName( const char* ammoname );
 	static const char*		GetAmmoNameForNum( ammo_t ammonum );
@@ -240,6 +263,12 @@ private:
 	int						animDoneTime;
 	bool					isLinked;
 	bool					isPlayerFlashlight;
+	weaponHand_t			hand;					// dual-wield
+
+	// dual-wield helpers
+	int						ViewMuzzleLightId() const;
+	int						WorldMuzzleLightId() const;
+	void					MirrorToLeftHand( idVec3& origin, idMat3& axis ) const;
 
 	// precreated projectile
 	idEntity*				projectileEnt;
@@ -370,6 +399,26 @@ private:
 	int						lastAttack;			// last time an attack occured
 	renderLight_t			nozzleGlow;			// nozzle light
 	int						nozzleGlowHandle;	// handle for nozzle light
+
+	// doom3-pvp melee: a static model (sword, mace) held by a joint of the view model,
+	// with a swing done in code when the weapon fires
+	renderEntity_t			viewAttach;
+	int						viewAttachHandle;
+	bool					hasViewAttach;
+	jointHandle_t			viewAttachJoint;
+	idVec3					viewAttachOffset;
+	idAngles				viewAttachAngles;
+	float					viewAttachScale;
+	int						swingStartTime;
+	int						swingDuration;
+	bool					swingIsStab;		// "swing_style" "stab": lunge forward instead of chopping
+	float					stabDistance;
+	idVec3					viewRestOffset;		// how far the hands drop back when not attacking
+	idAngles				viewRestAngles;		// the held model's angles when not attacking
+	float					MeleeRestBlend() const;	// 1 = relaxed rest pose, 0 = strike pose
+	void					SetupViewAttachment();
+	void					UpdateViewAttachment( bool showViewModel );
+	void					FreeViewAttachment();
 
 	idVec3					nozzleGlowColor;	// color of the nozzle glow
 	const idMaterial* 		nozzleGlowShader;	// shader for glow light

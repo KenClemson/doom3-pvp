@@ -686,6 +686,16 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, int type, const i
 			gameLocal.clip.Translation( tr, muzzleOrigin, targetLocation, NULL, mat3_identity, MASK_SHOT_RENDERMODEL, &attacker );
 
 			idEntity* hitEnt = gameLocal.entities[ tr.c.entityNum ];
+
+			// dual-wield: the shot may have come from the left hand weapon, so accept
+			// a clear line from either hand's muzzle
+			if( hitEnt != &victim && attacker.weaponLeft.GetEntity() != NULL && attacker.weaponLeft.GetEntity()->IsLinked() )
+			{
+				attacker.weaponLeft.GetEntity()->GetProjectileLaunchOriginAndAxis( muzzleOrigin, muzzleAxis );
+				gameLocal.clip.Translation( tr, muzzleOrigin, targetLocation, NULL, mat3_identity, MASK_SHOT_RENDERMODEL, &attacker );
+				hitEnt = gameLocal.entities[ tr.c.entityNum ];
+			}
+
 			if( hitEnt != &victim )
 			{
 				break;

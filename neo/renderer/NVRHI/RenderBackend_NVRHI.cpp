@@ -460,7 +460,16 @@ void idRenderBackend::DrawElementsWithCounters( const drawSurf_t* surf, bool sha
 	}
 
 	const int program = renderProgManager.CurrentProgram();
-	const PipelineKey key{ glStateBits, program, static_cast<int>( depthBias ), slopeScaleBias, currentFrameBuffer };
+
+	// dual-wield: a mirrored model (e.g. a left-hand view weapon) has inverted winding,
+	// so flip the face culling for just this draw, on top of any mirror view
+	uint64 drawStateBits = glStateBits;
+	if( surf != NULL && surf->space != NULL && surf->space->mirrorModel )
+	{
+		drawStateBits ^= GLS_MIRROR_VIEW;
+	}
+
+	const PipelineKey key{ drawStateBits, program, static_cast<int>( depthBias ), slopeScaleBias, currentFrameBuffer };
 	const auto pipeline = pipelineCache.GetOrCreatePipeline( key );
 
 	if( currentPipeline != pipeline )

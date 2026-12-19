@@ -1,0 +1,117 @@
+/***********************************************************************
+
+	doom3pvp_melee.def - doom3-pvp swords and maces
+
+	The view uses the fists view model (hands and punch animations) with the
+	other fist moved out of sight, plus a generated sword/mace model held by the
+	right hand joint. The engine adds a chopping swing (see idWeapon::SetupViewAttachment).
+	Tweak the look with view_attach_offset / view_attach_angles / view_attach_scale.
+
+***********************************************************************/
+
+// the fists hands and animations, raised further into view so the held weapon shows
+model viewmodel_melee {
+	inherit			viewmodel_fists
+	offset			( -6 0 -1.5 )
+}
+
+entityDef weapon_sword {
+	"model_view"				"viewmodel_melee"
+	"model_view_attach"			"models/doom3pvp/melee/sword.obj"
+	"view_attach_joint"			"Rfings1"			// the knuckles, so the grip sits in the fist
+	"view_attach_offset"		"0 2.5 -1.5"
+	"view_attach_angles"		"78 10 0"		// blade forward out of the fist, tilted up and in toward the crosshair
+	"view_attach_scale"			"0.55"
+	"view_rest_offset"			"-2 0 -4"		// between attacks: hand drops low and close (forward left up)
+	"view_rest_angles"			"52 32 -25"		// blade held up and angled across the body
+	"snd_swing"					"doom3pvp_sword_swing"
+	"view_hide_joints"			"Luparm"
+	"swing_style"				"stab"			// lunge forward ("chop" = overhead swing)
+	"stab_distance"				"14"
+	"swing_time"				"0.3"
+	"model_world"				"models/doom3pvp/melee/sword.obj"
+	"joint_attach"				"PISTOL_ATTACHER"
+
+	"inv_name"					"Sword"
+	"inv_weapon"				"weapon_sword"
+	"display_name"				"Sword"
+	"icon"						"guis/assets/hud/wpn_12"
+	"pdaIcon"					"guis/assets/hud/icons/fists_new.tga"
+	"hudIcon"					"guis/assets/hud/icons/fistw.tga"
+	"weapon_scriptobject"		"weapon_melee"
+	"def_melee"					"damage_sword"
+	"melee_distance"			"72"
+	"melee_delay"				"0.09"			// seconds into the swing when the hit lands (the stab is at full reach ~0.1s in)
+	"ammoType"					""
+	"ammoRequired"				"0"
+	"clipSize"					"0"
+	"mtr_flashShader"			""
+	"flashColor"				""
+	"flashRadius"				"0"
+	"silent_fire"				"1"
+	"hide_time"					"0.3"
+	"hide_distance"				"-15"
+	"impact_damage_effect"		"1"
+	"snd_acquire"				"guisounds_weapon"
+}
+
+entityDef weapon_mace {
+	"inherit"					"weapon_sword"
+	"model_view_attach"			"models/doom3pvp/melee/mace.obj"
+	"model_world"				"models/doom3pvp/melee/mace.obj"
+	"view_attach_scale"			"0.5"
+	"view_attach_angles"		"30 0 0"
+	"swing_style"				"chop"			// the mace keeps a heavy overhead chop
+	"view_rest_angles"			"5 20 -15"
+	"snd_swing"					"doom3pvp_mace_swing"
+	"swing_time"				"0.45"			// heavier and slower than the sword
+	"melee_delay"				"0.17"
+	"melee_distance"			"64"
+	"inv_name"					"Mace"
+	"inv_weapon"				"weapon_mace"
+	"display_name"				"Mace"
+	"def_melee"					"damage_mace"
+}
+
+entityDef damage_sword {
+	"damage"			"45"
+	"kickDir"			"-1 0 0"
+	"mtr_blob"			"genericDamage"
+	"blob_time"			"300"
+	"blob_size"			"400"
+	"blob_offset_x"		"400"
+	"knockback"			"25"
+	"push"				"15000"
+	"gib"				"1"
+	"smoke_wound_flesh"	"burstysquirt.prt"
+	"mtr_wound_flesh"	"textures/decals/hurt02"
+	"kick_time"			"400"
+	"kick_amplitude"	"1"
+	"snd_metal"		"doom3pvp_sword_metal"
+	"snd_ricochet"		"doom3pvp_sword_metal"
+	"snd_flesh"			"doom3pvp_sword_flesh"
+	"snd_stone"		"doom3pvp_sword_metal"
+	"snd_wood"		"doom3pvp_sword_metal"
+	"snd_cardboard"		"doom3pvp_sword_metal"
+	"snd_glass"		"doom3pvp_sword_metal"
+	"snd_liquid"		"doom3pvp_sword_metal"
+	"snd_plastic"		"doom3pvp_sword_metal"
+	"snd_shatter"		"melee_impact_glass"
+}
+
+entityDef damage_mace {
+	"inherit"			"damage_sword"
+	"damage"			"65"
+	"knockback"			"60"
+	"push"				"40000"
+	"kick_amplitude"	"2"
+	"snd_flesh"			"doom3pvp_mace_flesh"
+	"snd_metal"			"doom3pvp_mace_metal"
+	"snd_ricochet"		"doom3pvp_mace_metal"
+	"snd_stone"			"doom3pvp_mace_metal"
+	"snd_wood"			"doom3pvp_mace_flesh"
+	"snd_cardboard"		"doom3pvp_mace_flesh"
+	"snd_glass"			"doom3pvp_mace_metal"
+	"snd_liquid"		"doom3pvp_mace_flesh"
+	"snd_plastic"		"doom3pvp_mace_metal"
+}

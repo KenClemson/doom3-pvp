@@ -1,0 +1,36 @@
+// doom3-pvp: materials for the generated sword and mace (doom3pvp_tools/make_melee_assets.py)
+
+models/doom3pvp/melee/steel
+{
+	twoSided
+	diffusemap		models/doom3pvp/melee/steel.tga
+	specularmap		models/doom3pvp/melee/steel_s.tga
+}
+
+models/doom3pvp/melee/iron
+{
+	twoSided
+	diffusemap		models/doom3pvp/melee/iron.tga
+	specularmap		models/doom3pvp/melee/iron_s.tga
+}
+
+models/doom3pvp/melee/wood
+{
+	twoSided
+	diffusemap		models/doom3pvp/melee/wood.tga
+	specularmap		models/doom3pvp/melee/wood_s.tga
+}
+
+models/doom3pvp/melee/leather
+{
+	twoSided
+	diffusemap		models/doom3pvp/melee/leather.tga
+	specularmap		models/doom3pvp/melee/leather_s.tga
+}
+
+models/doom3pvp/melee/brass
+{
+	twoSided
+	diffusemap		models/doom3pvp/melee/brass.tga
+	specularmap		models/doom3pvp/melee/brass_s.tga
+}

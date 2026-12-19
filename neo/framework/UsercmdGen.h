@@ -48,6 +48,7 @@ const int BUTTON_USE			= BIT( 4 );
 const int BUTTON_JUMP			= BIT( 5 );
 const int BUTTON_CROUCH			= BIT( 6 );
 const int BUTTON_CHATTING		= BIT( 7 );
+const int BUTTON_ATTACK2		= BIT( 8 );		// dual-wield: fire the left hand (buttons is 16 bits wide for this)
 
 // usercmd_t->impulse commands
 const int IMPULSE_0				= 0;			// weap 0
@@ -77,6 +78,13 @@ const int IMPULSE_29			= 29;			// quick 1
 const int IMPULSE_30			= 30;			// quick 2
 const int IMPULSE_31			= 31;			// quick 3
 
+// dual-wield: left hand impulses. Shift + a weapon key sends IMPULSE_LEFT_0 + that weapon's number.
+const int IMPULSE_LEFT_0		= 32;			// left hand weap 0
+const int IMPULSE_LEFT_12		= 44;			// left hand weap 12
+const int IMPULSE_SWAP_HANDS	= 45;			// swap right and left hand weapons
+const int IMPULSE_LEFT_NEXT		= 46;			// left hand next weapon
+const int IMPULSE_LEFT_EMPTY	= 47;			// empty the left hand
+
 class usercmd_t
 {
 public:
@@ -103,7 +111,7 @@ public:
 	short		angles[3];						// view angles
 	signed char	forwardmove;					// forward/backward movement
 	signed char	rightmove;						// left/right movement
-	byte		buttons;						// buttons
+	uint16		buttons;						// buttons (dual-wield: widened from byte for BUTTON_ATTACK2)
 	int			clientGameMilliseconds;			// time this usercmd was sent from the client
 	int			serverGameMilliseconds;			// interpolated server time this was applied on
 	uint16		fireCount;						// number of times we've fired
@@ -151,6 +159,7 @@ typedef enum
 	UB_ZOOM,
 	UB_SHOWSCORES,
 	UB_USE,
+	UB_ATTACK2,			// dual-wield: left hand fire
 
 	UB_IMPULSE0,
 	UB_IMPULSE1,
@@ -184,6 +193,23 @@ typedef enum
 	UB_IMPULSE29,
 	UB_IMPULSE30,
 	UB_IMPULSE31,
+	// dual-wield: impulses 32-47 for the left hand
+	UB_IMPULSE32,
+	UB_IMPULSE33,
+	UB_IMPULSE34,
+	UB_IMPULSE35,
+	UB_IMPULSE36,
+	UB_IMPULSE37,
+	UB_IMPULSE38,
+	UB_IMPULSE39,
+	UB_IMPULSE40,
+	UB_IMPULSE41,
+	UB_IMPULSE42,
+	UB_IMPULSE43,
+	UB_IMPULSE44,
+	UB_IMPULSE45,
+	UB_IMPULSE46,
+	UB_IMPULSE47,
 
 	UB_MAX_BUTTONS
 } usercmdButton_t;

@@ -174,11 +174,25 @@ idWeapon::idWeapon()
 	modelDefHandle			= -1;
 	grabberState			= -1;
 
+	// doom3-pvp melee
+	memset( &viewAttach, 0, sizeof( viewAttach ) );
+	viewAttachHandle		= -1;
+	hasViewAttach			= false;
+	viewAttachJoint			= INVALID_JOINT;
+	viewAttachScale			= 1.0f;
+	swingStartTime			= 0;
+	swingDuration			= 0;
+	swingIsStab				= false;
+	stabDistance			= 0.0f;
+	viewRestOffset.Zero();
+	viewRestAngles.Zero();
+
 	berserk					= 2;
 	brassDelay				= 0;
 
 	allowDrop				= true;
 	isPlayerFlashlight		= false;
+	hand					= WEAPON_HAND_RIGHT;	// dual-wield
 
 	fraccos = 0.0f;
 	fraccos2 = 0.0f;
@@ -241,6 +255,26 @@ void idWeapon::SetOwner( idPlayer* _owner )
 	{
 		worldModel.GetEntity()->SetName( va( "%s_weapon_worldmodel", owner->name.c_str() ) );
 	}
+}
+
+/*
+================
+idWeapon::SetLeftHandOwner
+
+dual-wield: like SetOwner, but with its own entity names so the two hands don't clash
+================
+*/
+void idWeapon::SetLeftHandOwner( idPlayer* _owner )
+{
+	assert( !owner );
+	owner = _owner;
+	SetName( va( "%s_weapon_left", owner->name.c_str() ) );
+
+	if( worldModel.GetEntity() )
+	{
+		worldModel.GetEntity()->SetName( va( "%s_weapon_left_worldmodel", owner->name.c_str() ) );
+	}
+	SetHand( WEAPON_HAND_LEFT );
 }
 
 /*
@@ -768,6 +802,11 @@ void idWeapon::Clear()
 		nozzleGlowHandle = -1;
 	}
 
+	// doom3-pvp melee
+	FreeViewAttachment();
+	hasViewAttach = false;
+	swingStartTime = 0;
+
 	memset( &renderEntity, 0, sizeof( renderEntity ) );
 	renderEntity.entityNum	= entityNumber;
 
@@ -956,6 +995,18 @@ void idWeapon::InitWorldModel( const idDeclEntityDef* def )
 	const char* model = def->dict.GetString( "model_world" );
 	const char* attach = def->dict.GetString( "joint_attach" );
 
+	// dual-wield: the left hand weapon is held by the player's left hand joint.
+	// A weapon def can name it with "joint_attach_left"; if the player model
+	// doesn't have that joint we fall back to the right hand joint.
+	if( IsLeftHand() && owner != NULL && owner->GetAnimator() != NULL )
+	{
+		const char* leftAttach = def->dict.GetString( "joint_attach_left", "Lhand1" );
+		if( leftAttach[0] && owner->GetAnimator()->GetJointHandle( leftAttach ) != INVALID_JOINT )
+		{
+			attach = leftAttach;
+		}
+	}
+
 	ent->SetSkin( NULL );
 	if( model[0] && attach[0] )
 	{
@@ -969,7 +1020,7 @@ void idWeapon::InitWorldModel( const idDeclEntityDef* def )
 		ent->GetPhysics()->SetClipModel( NULL, 1.0f );
 		ent->BindToJoint( owner, attach, true );
 		ent->GetPhysics()->SetOrigin( vec3_origin );
-		ent->GetPhysics()->SetAxis( mat3_identity );
+		ent->GetPhysics()->SetAxis( mat3_identity );	// dual-wield: not mirrored, physics axes are networked as quaternions
 
 		// We don't want to interpolate the world model of weapons, let them
 		// just bind normally to the player's joint and be driven by the player's
@@ -982,7 +1033,7 @@ void idWeapon::InitWorldModel( const idDeclEntityDef* def )
 		{
 			worldModelRenderEntity->suppressSurfaceInViewID = owner->entityNumber + 1;
 			worldModelRenderEntity->suppressShadowInViewID = owner->entityNumber + 1;
-			worldModelRenderEntity->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + owner->entityNumber;
+			worldModelRenderEntity->suppressShadowInLightID = ViewMuzzleLightId();
 		}
 	}
 	else
@@ -1096,6 +1147,9 @@ void idWeapon::GetWeaponDef( const char* objectname, int ammoinclip )
 		kv = weaponDef->dict.MatchPrefix( "snd_", kv );
 	}
 
+	// doom3-pvp melee: held model and hidden joints
+	SetupViewAttachment();
+
 	// find some joints in the model for locating effects
 	barrelJointView = animator.GetJointHandle( "barrel" );
 	flashJointView = animator.GetJointHandle( "flash" );
@@ -1158,7 +1212,7 @@ void idWeapon::GetWeaponDef( const char* objectname, int ammoinclip )
 	flashRight		= weaponDef->dict.GetVector( "flashRight" );
 
 	memset( &muzzleFlash, 0, sizeof( muzzleFlash ) );
-	muzzleFlash.lightId = LIGHTID_VIEW_MUZZLE_FLASH + owner->entityNumber;
+	muzzleFlash.lightId = ViewMuzzleLightId();
 	muzzleFlash.allowLightInViewID = owner->entityNumber + 1;
 
 	// the weapon lights will only be in first person
@@ -1188,7 +1242,7 @@ void idWeapon::GetWeaponDef( const char* objectname, int ammoinclip )
 	worldMuzzleFlash = muzzleFlash;
 	worldMuzzleFlash.suppressLightInViewID = owner->entityNumber + 1;
 	worldMuzzleFlash.allowLightInViewID = 0;
-	worldMuzzleFlash.lightId = LIGHTID_WORLD_MUZZLE_FLASH + owner->entityNumber;
+	worldMuzzleFlash.lightId = WorldMuzzleLightId();
 
 	//-----------------------------------
 
@@ -2142,6 +2196,12 @@ void idWeapon::SetState( const char* statename, int blendFrames )
 	thread->CallFunction( this, func, true );
 	state = statename;
 
+	// doom3-pvp melee: every Fire starts a swing of the held model
+	if( hasViewAttach && idStr::Icmp( statename, "Fire" ) == 0 )
+	{
+		swingStartTime = gameLocal.time;
+	}
+
 	animBlendFrames = blendFrames;
 	if( g_debugWeapon.GetBool() )
 	{
@@ -2590,6 +2650,292 @@ bool idWeapon::GetMuzzlePositionWithHacks( idVec3& origin, idMat3& axis )
 
 /*
 ================
+idWeapon::SetupViewAttachment
+
+doom3-pvp melee. Weapon def keys:
+  model_view_attach		static model held in the view (e.g. the sword .obj)
+  view_attach_joint		view model joint that holds it (default Rhand)
+  view_attach_offset	offset from the joint, in view space (forward left up)
+  view_attach_angles	orientation in view space (pitch yaw roll); the model points up +Z
+  view_attach_scale		size
+  swing_time			seconds for one swing
+  view_hide_joints		comma separated view model joints to move out of sight (e.g. the other fist)
+================
+*/
+void idWeapon::SetupViewAttachment()
+{
+	FreeViewAttachment();
+	hasViewAttach = false;
+	swingStartTime = 0;
+
+	const char* attachModel = weaponDef->dict.GetString( "model_view_attach" );
+	if( attachModel[0] )
+	{
+		memset( &viewAttach, 0, sizeof( viewAttach ) );
+		viewAttach.hModel = renderModelManager->FindModel( attachModel );
+		if( viewAttach.hModel != NULL )
+		{
+			viewAttach.bounds = viewAttach.hModel->Bounds( &viewAttach );
+			viewAttach.shaderParms[ SHADERPARM_RED ] = 1.0f;
+			viewAttach.shaderParms[ SHADERPARM_GREEN ] = 1.0f;
+			viewAttach.shaderParms[ SHADERPARM_BLUE ] = 1.0f;
+			viewAttach.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
+			viewAttach.noShadow = true;
+			viewAttach.noSelfShadow = true;
+
+			viewAttachJoint = animator.GetJointHandle( weaponDef->dict.GetString( "view_attach_joint", "Rhand" ) );
+			viewAttachOffset = weaponDef->dict.GetVector( "view_attach_offset", "0 0 0" );
+			viewAttachAngles = weaponDef->dict.GetAngles( "view_attach_angles", "0 0 0" );
+			viewAttachScale = weaponDef->dict.GetFloat( "view_attach_scale", "1" );
+			swingDuration = SEC2MS( weaponDef->dict.GetFloat( "swing_time", "0.45" ) );
+			swingIsStab = ( idStr::Icmp( weaponDef->dict.GetString( "swing_style", "chop" ), "stab" ) == 0 );
+			stabDistance = weaponDef->dict.GetFloat( "stab_distance", "14" );
+			viewRestOffset = weaponDef->dict.GetVector( "view_rest_offset", "0 0 0" );
+			viewRestAngles = weaponDef->dict.GetAngles( "view_rest_angles", weaponDef->dict.GetString( "view_attach_angles", "0 0 0" ) );
+			hasViewAttach = ( viewAttachJoint != INVALID_JOINT );
+		}
+	}
+
+	// move unused parts of the view model (like the other fist) far below the view
+	idStr hideList = weaponDef->dict.GetString( "view_hide_joints" );
+	while( hideList.Length() )
+	{
+		idStr jointName = hideList;
+		const int comma = hideList.Find( ',' );
+		if( comma >= 0 )
+		{
+			jointName = hideList.Left( comma );
+			hideList = hideList.Right( hideList.Length() - comma - 1 );
+		}
+		else
+		{
+			hideList = "";
+		}
+		jointName.StripLeading( ' ' );
+		jointName.StripTrailing( ' ' );
+		const jointHandle_t joint = animator.GetJointHandle( jointName );
+		if( joint != INVALID_JOINT )
+		{
+			animator.SetJointPos( joint, JOINTMOD_WORLD, idVec3( 0.0f, 0.0f, -500.0f ) );
+		}
+	}
+}
+
+/*
+================
+idWeapon::UpdateViewAttachment
+================
+*/
+void idWeapon::UpdateViewAttachment( bool showViewModel )
+{
+	if( !hasViewAttach || !showViewModel || IsHidden() || modelDefHandle == -1 || owner == NULL )
+	{
+		FreeViewAttachment();
+		return;
+	}
+
+	idVec3 jointOrigin;
+	idMat3 jointAxis;
+	if( !GetGlobalJointTransform( true, viewAttachJoint, jointOrigin, jointAxis ) )
+	{
+		FreeViewAttachment();
+		return;
+	}
+
+	// the swing: wind up, chop down through the target, come back.
+	// or for a stab: pull back a little, lunge forward fast, hold, then recover
+	float swing = 0.0f;
+	float lunge = 0.0f;
+	if( swingStartTime != 0 && swingDuration > 0 )
+	{
+		const float t = ( float )( gameLocal.time - swingStartTime ) / ( float )swingDuration;
+		if( t >= 1.0f || t < 0.0f )
+		{
+			swingStartTime = 0;
+		}
+		else if( swingIsStab )
+		{
+			if( t < 0.15f )
+			{
+				const float f = t / 0.15f;
+				lunge = -0.3f * f;							// draw back
+				swing = -6.0f * f;							// tip rises a little
+			}
+			else if( t < 0.35f )
+			{
+				const float f = ( t - 0.15f ) / 0.2f;
+				const float ease = 1.0f - ( 1.0f - f ) * ( 1.0f - f );
+				lunge = -0.3f + 1.3f * ease;				// thrust out fast
+				swing = -6.0f + 10.0f * ease;
+			}
+			else if( t < 0.5f )
+			{
+				lunge = 1.0f;								// hold at full reach
+				swing = 4.0f;
+			}
+			else
+			{
+				const float f = ( t - 0.5f ) / 0.5f;
+				const float ease = f * f * ( 3.0f - 2.0f * f );
+				lunge = 1.0f - ease;						// recover
+				swing = 4.0f * ( 1.0f - ease );
+			}
+			lunge *= stabDistance;
+		}
+		else if( t < 0.25f )
+		{
+			swing = -45.0f * ( t / 0.25f );
+		}
+		else if( t < 0.5f )
+		{
+			swing = -45.0f + 145.0f * ( ( t - 0.25f ) / 0.25f );
+		}
+		else
+		{
+			swing = 100.0f * ( 1.0f - ( t - 0.5f ) / 0.5f );
+		}
+	}
+
+	// blend from the relaxed rest angles to the strike angles while attacking
+	const float rest = MeleeRestBlend();
+	idAngles poseAngles;
+	poseAngles.pitch = viewAttachAngles.pitch + ( viewRestAngles.pitch - viewAttachAngles.pitch ) * rest;
+	poseAngles.yaw = viewAttachAngles.yaw + ( viewRestAngles.yaw - viewAttachAngles.yaw ) * rest;
+	poseAngles.roll = viewAttachAngles.roll + ( viewRestAngles.roll - viewAttachAngles.roll ) * rest;
+
+	const idMat3 axis = poseAngles.ToMat3() * idAngles( swing, 0.0f, 0.0f ).ToMat3() * viewWeaponAxis;
+	viewAttach.origin = jointOrigin + ( viewAttachOffset + idVec3( lunge, 0.0f, 0.0f ) ) * viewWeaponAxis;
+	viewAttach.axis = axis * viewAttachScale;
+	viewAttach.entityNum = entityNumber;
+	viewAttach.allowSurfaceInViewID = owner->entityNumber + 1;
+	viewAttach.weaponDepthHack = renderEntity.weaponDepthHack;
+	viewAttach.mirrorModel = IsLeftHand();
+
+	if( viewAttachHandle == -1 )
+	{
+		viewAttachHandle = gameRenderWorld->AddEntityDef( &viewAttach );
+	}
+	else
+	{
+		gameRenderWorld->UpdateEntityDef( viewAttachHandle, &viewAttach );
+	}
+}
+
+/*
+================
+idWeapon::MeleeRestBlend
+
+1 when resting, eases to 0 (strike pose) at the start of a swing and back after it
+================
+*/
+float idWeapon::MeleeRestBlend() const
+{
+	if( swingStartTime == 0 || swingDuration <= 0 )
+	{
+		return 1.0f;
+	}
+	const float t = ( float )( gameLocal.time - swingStartTime ) / ( float )swingDuration;
+	float rest;
+	if( t < 0.0f || t >= 1.0f )
+	{
+		rest = 1.0f;
+	}
+	else if( t < 0.15f )
+	{
+		rest = 1.0f - t / 0.15f;
+	}
+	else if( t < 0.55f )
+	{
+		rest = 0.0f;
+	}
+	else
+	{
+		rest = ( t - 0.55f ) / 0.45f;
+	}
+	return rest * rest * ( 3.0f - 2.0f * rest );
+}
+
+/*
+================
+idWeapon::FreeViewAttachment
+================
+*/
+void idWeapon::FreeViewAttachment()
+{
+	if( viewAttachHandle != -1 )
+	{
+		gameRenderWorld->FreeEntityDef( viewAttachHandle );
+		viewAttachHandle = -1;
+	}
+}
+
+/*
+================
+idWeapon::SetHand
+
+dual-wield: choose which hand this weapon is held in
+================
+*/
+void idWeapon::SetHand( weaponHand_t newHand )
+{
+	if( hand == newHand )
+	{
+		return;
+	}
+	hand = newHand;
+	renderEntity.mirrorModel = IsLeftHand();
+	if( owner != NULL )
+	{
+		muzzleFlash.lightId = ViewMuzzleLightId();
+		worldMuzzleFlash.lightId = WorldMuzzleLightId();
+	}
+	// re-attach the world model to the right joint
+	if( weaponDef != NULL && worldModel.GetEntity() != NULL && owner != NULL )
+	{
+		InitWorldModel( weaponDef );
+	}
+}
+
+/*
+================
+idWeapon::ViewMuzzleLightId / WorldMuzzleLightId
+================
+*/
+int idWeapon::ViewMuzzleLightId() const
+{
+	return ( IsLeftHand() ? LIGHTID_VIEW_MUZZLE_FLASH_LEFT : LIGHTID_VIEW_MUZZLE_FLASH ) + owner->entityNumber;
+}
+
+int idWeapon::WorldMuzzleLightId() const
+{
+	return ( IsLeftHand() ? LIGHTID_WORLD_MUZZLE_FLASH_LEFT : LIGHTID_WORLD_MUZZLE_FLASH ) + owner->entityNumber;
+}
+
+/*
+================
+idWeapon::MirrorToLeftHand
+
+dual-wield: reflect a right hand view weapon position across the plane that splits
+the player's view into left and right. The axis then has a negative determinant,
+which the renderer handles through renderEntity.mirrorModel.
+================
+*/
+void idWeapon::MirrorToLeftHand( idVec3& origin, idMat3& axis ) const
+{
+	const idVec3 side = playerViewAxis[ 1 ];
+
+	idVec3 delta = origin - playerViewOrigin;
+	delta -= ( 2.0f * ( delta * side ) ) * side;
+	origin = playerViewOrigin + delta;
+
+	for( int i = 0; i < 3; i++ )
+	{
+		axis[ i ] -= ( 2.0f * ( axis[ i ] * side ) ) * side;
+	}
+}
+
+/*
+================
 idWeapon::PresentWeapon
 ================
 */
@@ -2654,7 +3000,20 @@ void idWeapon::PresentWeapon( bool showViewModel )
 
 		// kick up based on repeat firing
 		MuzzleRise( viewWeaponOrigin, viewWeaponAxis );
+
+		// doom3-pvp melee: hold the weapon low and relaxed between attacks
+		if( hasViewAttach )
+		{
+			viewWeaponOrigin += ( viewRestOffset * MeleeRestBlend() ) * viewWeaponAxis;
+		}
+
+		// dual-wield: the left hand weapon is the right hand view mirrored across the view
+		if( IsLeftHand() )
+		{
+			MirrorToLeftHand( viewWeaponOrigin, viewWeaponAxis );
+		}
 	}
+	renderEntity.mirrorModel = IsLeftHand();
 
 	// set the physics position and orientation
 	GetPhysics()->SetOrigin( viewWeaponOrigin );
@@ -2685,6 +3044,9 @@ void idWeapon::PresentWeapon( bool showViewModel )
 		FreeModelDef();
 	}
 
+	// doom3-pvp melee: the held sword or mace
+	UpdateViewAttachment( showViewModel );
+
 	if( worldModel.GetEntity() && worldModel.GetEntity()->GetRenderEntity() )
 	{
 		// deal with the third-person visible world model
@@ -2696,7 +3058,7 @@ void idWeapon::PresentWeapon( bool showViewModel )
 		else
 		{
 			worldModel.GetEntity()->GetRenderEntity()->suppressShadowInViewID	= owner->entityNumber + 1;
-			worldModel.GetEntity()->GetRenderEntity()->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + owner->entityNumber;
+			worldModel.GetEntity()->GetRenderEntity()->suppressShadowInLightID = ViewMuzzleLightId();
 		}
 	}
 

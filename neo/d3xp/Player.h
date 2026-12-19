@@ -343,6 +343,7 @@ public:
 	idEntityPtr<idWeapon>	flashlight;
 
 	idEntityPtr<idWeapon>	weapon;
+	idEntityPtr<idWeapon>	weaponLeft;			// dual-wield: the weapon in the left hand, fired with BUTTON_ATTACK2
 	idMenuHandler_HUD* 		hudManager;
 	idMenuScreen_HUD* 		hud;
 	idMenuHandler_PDA* 		pdaMenu;
@@ -827,6 +828,11 @@ private:
 
 	int						currentWeapon;
 	idPredictedValue< int >	idealWeapon;
+	// dual-wield: left hand state. -1 means an empty left hand.
+	idPredictedValue< int >	idealWeaponLeft;
+	int						currentWeaponLeft;
+	idArray< int, MAX_WEAPONS >	clipLeft;		// left hand clips, separate so two of the same gun don't share one
+	bool					leftHandAutoEquipped;
 	int						previousWeapon;
 	int						weaponSwitchTime;
 	bool					weaponEnabled;
@@ -927,6 +933,15 @@ private:
 	void					Weapon_NPC();
 	void					Weapon_GUI();
 	void					UpdateWeapon();
+
+	// dual-wield
+	void					LinkLeftWeaponEntity();
+	void					UpdateLeftWeapon( bool combatAllowed );
+	bool					CanHoldInLeftHand( int weaponNum ) const;
+	bool					IsTwoHandedWeapon( int weaponNum ) const;
+	void					SelectLeftWeapon( int weaponNum );
+	void					NextLeftWeapon();
+	void					SwapHands();
 	bool					UsesClassicFlashlight();
 	void					UpdateFlashlight();
 	void					FlashlightOn();

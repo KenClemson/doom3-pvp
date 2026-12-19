@@ -1,0 +1,86 @@
+/***********************************************************************
+
+weapon_melee.script - doom3-pvp swords and maces
+
+Uses the fists view model's right hand. The engine swings the held model
+whenever the weapon enters the Fire state.
+
+***********************************************************************/
+
+#define MELEE_IDLE_TO_LOWER		4
+#define MELEE_RAISE_TO_IDLE		4
+#define MELEE_SWING_TO_IDLE		1
+
+object weapon_melee : weapon_base {
+	float		side;
+	float		swing_time;
+	float		melee_delay;
+
+	void		init();
+
+	void		Lower();
+	void		Raise();
+	void		Idle();
+	void		Fire();
+	void		ExitCinematic();
+};
+
+void weapon_melee::init() {
+	swing_time = getFloatKey( "swing_time" );
+	if ( swing_time <= 0 ) {
+		swing_time = 0.45;
+	}
+	melee_delay = getFloatKey( "melee_delay" );
+	if ( melee_delay <= 0 ) {
+		melee_delay = 0.18;
+	}
+	weaponState( "Raise", 0 );
+}
+
+void weapon_melee::Raise() {
+	weaponRising();
+	playAnim( ANIMCHANNEL_ALL, "raise" );
+	waitUntil( animDone( ANIMCHANNEL_ALL, MELEE_RAISE_TO_IDLE ) );
+	weaponState( "Idle", MELEE_RAISE_TO_IDLE );
+}
+
+void weapon_melee::Lower() {
+	weaponLowering();
+	playAnim( ANIMCHANNEL_ALL, "putaway" );
+	waitUntil( animDone( ANIMCHANNEL_ALL, 0 ) );
+	weaponHolstered();
+	waitUntil( WEAPON_RAISEWEAPON );
+	weaponState( "Raise", 0 );
+}
+
+void weapon_melee::Idle() {
+	weaponReady();
+	playCycle( ANIMCHANNEL_ALL, "idle" );
+	while( 1 ) {
+		if ( WEAPON_LOWERWEAPON ) {
+			weaponState( "Lower", MELEE_IDLE_TO_LOWER );
+		}
+		if ( WEAPON_ATTACK || WEAPON_NETFIRING ) {
+			weaponState( "Fire", 0 );
+		}
+		waitFrame();
+	}
+}
+
+void weapon_melee::Fire() {
+	startSound( "snd_swing", SND_CHANNEL_WEAPON, false );
+	if ( side ) {
+		playAnim( ANIMCHANNEL_ALL, "punch_right1" );
+	} else {
+		playAnim( ANIMCHANNEL_ALL, "punch_right2" );
+	}
+	sys.wait( melee_delay );
+	melee();
+	sys.wait( swing_time - melee_delay );
+	side = !side;
+	weaponState( "Idle", MELEE_SWING_TO_IDLE );
+}
+
+void weapon_melee::ExitCinematic() {
+	weaponState( "Idle", 0 );
+}

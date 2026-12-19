@@ -447,6 +447,34 @@ void idPlayerProfile::ExecConfig( bool save, bool forceDefault )
 
 	cmdSystem->ExecuteCommandBuffer();
 
+	// dual-wield: left mouse fires the left hand, right mouse the right hand.
+	// Older saved configs have the stock binds (left mouse attack, right mouse unbound),
+	// so move them over unless the player changed them themselves.
+	const char* mouse1Binding = idKeyInput::GetBinding( K_MOUSE1 );
+	const char* mouse2Binding = idKeyInput::GetBinding( K_MOUSE2 );
+	if( ( mouse2Binding == NULL || mouse2Binding[0] == '\0' ) && mouse1Binding != NULL && idStr::Icmp( mouse1Binding, "_attack" ) == 0 )
+	{
+		idKeyInput::SetBinding( K_MOUSE1, "_attack2" );
+		idKeyInput::SetBinding( K_MOUSE2, "_attack" );
+	}
+
+	// doom3-pvp keys added after a config was saved: give them their default if the key is still free
+	struct newBind_t { int key; const char* command; };
+	static const newBind_t newBinds[] =
+	{
+		{ K_Q, "_impulse45" },	// swap hands
+		{ K_0, "_impulse4" },	// sword
+		{ K_X, "_impulse11" },	// mace
+	};
+	for( int i = 0; i < sizeof( newBinds ) / sizeof( newBinds[0] ); i++ )
+	{
+		const char* binding = idKeyInput::GetBinding( newBinds[i].key );
+		if( binding == NULL || binding[0] == '\0' )
+		{
+			idKeyInput::SetBinding( newBinds[i].key, newBinds[i].command );
+		}
+	}
+
 	if( !save )
 	{
 		cvarSystem->ClearModifiedFlags( CVAR_ARCHIVE );

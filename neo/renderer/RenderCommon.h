@@ -413,6 +413,8 @@ struct viewEntity_t
 	bool					weaponDepthHack;
 	float					modelDepthHack;
 
+	bool					mirrorModel;			// dual-wield: mirrored model, the backend inverts face culling for it
+
 	float					modelMatrix[16];		// local coords to global coords
 	float					modelViewMatrix[16];	// local coords to eye coords
 
