@@ -170,6 +170,93 @@ void Cmd_ReloadScript_f( const idCmdArgs& args )
 	gameLocal.Error( "Exiting map to reload scripts" );
 }
 
+/*
+==================
+doom3-pvp test bots: addBot [name], addBots <count>, removeBots
+==================
+*/
+static const char* botNames[] = { "Grunt", "Viper", "Sarge", "Rookie", "Brute", "Ghost", "Tank", "Spike" };
+
+static bool Bot_CheckHost()
+{
+	if( !common->IsMultiplayer() || common->IsClient() )
+	{
+		common->Printf( "Bots can only be added by the host of a multiplayer game.\n" );
+		return false;
+	}
+	return true;
+}
+
+static void Bot_Add( const char* name )
+{
+	idLobbyBase& lobby = session->GetActingGameStateLobbyBase();
+	idStr botName = name;
+	if( botName.IsEmpty() )
+	{
+		// first free name from the list, then numbered
+		for( int n = 0; n < 64 && botName.IsEmpty(); n++ )
+		{
+			idStr candidate = ( n < 8 ) ? va( "[BOT] %s", botNames[ n ] ) : va( "[BOT] Bot%d", n );
+			bool used = false;
+			for( int i = 0; i < lobby.GetNumLobbyUsers(); i++ )
+			{
+				if( idStr::Icmp( lobby.GetLobbyUserName( lobby.GetLobbyUserIdByOrdinal( i ) ), candidate ) == 0 )
+				{
+					used = true;
+				}
+			}
+			if( !used )
+			{
+				botName = candidate;
+			}
+		}
+	}
+	lobbyUserID_t id = lobby.AllocLobbyUserSlotForBot( botName );
+	if( !id.IsValid() )
+	{
+		common->Printf( "No free player slot for a bot (raise si_maxPlayers).\n" );
+		return;
+	}
+	common->Printf( "Added bot %s\n", botName.c_str() );
+}
+
+CONSOLE_COMMAND( addBot, "adds a test bot to the multiplayer game you are hosting: addBot [name]", 0 )
+{
+	if( Bot_CheckHost() )
+	{
+		Bot_Add( args.Argc() > 1 ? args.Args() : "" );
+	}
+}
+
+CONSOLE_COMMAND( addBots, "adds several test bots: addBots <count>", 0 )
+{
+	if( Bot_CheckHost() )
+	{
+		const int count = ( args.Argc() > 1 ) ? atoi( args.Argv( 1 ) ) : 1;
+		for( int i = 0; i < count; i++ )
+		{
+			Bot_Add( "" );
+		}
+	}
+}
+
+CONSOLE_COMMAND( removeBots, "removes all test bots", 0 )
+{
+	if( !Bot_CheckHost() )
+	{
+		return;
+	}
+	idLobbyBase& lobby = session->GetActingGameStateLobbyBase();
+	for( int i = lobby.GetNumLobbyUsers() - 1; i >= 0; i-- )
+	{
+		lobbyUserID_t id = lobby.GetLobbyUserIdByOrdinal( i );
+		if( id.IsValid() && lobby.GetLobbyUserIsBot( id ) )
+		{
+			lobby.RemoveBotFromLobbyUserList( id );
+		}
+	}
+}
+
 CONSOLE_COMMAND( reloadScript2, "Doesn't thow an error...  Use this when switching game modes", 0 )
 {
 	// shutdown the map because entities may point to script objects

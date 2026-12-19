@@ -3006,6 +3006,18 @@ void idGameLocal::RunAllUserCmdsForPlayer( idUserCmdMgr& cmdMgr, const int playe
 
 	idPlayer& player = static_cast< idPlayer& >( *entities[ playerNumber ] );
 
+	// doom3-pvp test bots: the server makes up the bot's input, one command per frame
+	if( player.isBot )
+	{
+		if( !common->IsClient() )
+		{
+			usercmd_t botCmd;
+			player.BotThink( botCmd );
+			RunSingleUserCmd( botCmd, player );
+		}
+		return;
+	}
+
 	// Only run a single userCmd each game frame for local players, otherwise when
 	// we are running < 60fps things like footstep sounds may get started right on top
 	// of each other instead of spread out in time.

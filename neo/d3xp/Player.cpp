@@ -1557,6 +1557,22 @@ idPlayer::idPlayer():
 	currentWeaponLeft		= -1;	// dual-wield
 	clipLeft.Memset( 0xff );		// dual-wield: -1, a fresh clip the first time each gun goes in the left hand
 	leftHandAutoEquipped	= false;
+
+	// doom3-pvp test bots
+	isBot					= false;
+	botLastSeenPos.Zero();
+	botLastSeenTime			= 0;
+	botAim.Zero();
+	botWanderYaw			= 0.0f;
+	botLastPos.Zero();
+	botLastMoveCheck		= 0;
+	botStrafeDir			= 0;
+	botStrafeChangeTime		= 0;
+	botNextWeaponTime		= 0;
+	botJumpUntil			= 0;
+	botImpulseSequence		= 0;
+	botAimJitter.Zero();
+	botAimJitterTime		= 0;
 	previousWeapon			= -1;
 	weaponSwitchTime		=  0;
 	weaponEnabled			= true;
@@ -5935,6 +5951,286 @@ void idPlayer::Weapon_GUI()
 idPlayer::UpdateWeapon
 ===============
 */
+/*
+===============================================================================
+
+	doom3-pvp test bots
+
+	A bot is a lobby user with no peer (idLobby::AllocLobbyUserSlotForBot), so the server
+	gives it a normal player entity and networks it like anyone else. Each server frame
+	BotThink builds the usercmd a human would have sent: look, move, fire, switch weapons.
+	Multiplayer maps have no AAS navigation files, so bots move by sight and by bumping
+	into walls rather than by path finding.
+
+	Console (host only):  addBot [name]   addBots <count>   removeBots
+	Cvars:  bot_skill 0-3 (aim and reaction), bot_passive 1 (never fire), bot_weaponSwitch 0/1
+
+===============================================================================
+*/
+
+idCVar bot_skill( "bot_skill", "1", CVAR_GAME | CVAR_INTEGER | CVAR_ARCHIVE, "test bots: 0 = easy, 3 = sharp aim", 0, 3 );
+idCVar bot_passive( "bot_passive", "0", CVAR_GAME | CVAR_BOOL, "test bots: move and aim but never fire" );
+idCVar bot_weaponSwitch( "bot_weaponSwitch", "1", CVAR_GAME | CVAR_BOOL, "test bots: keep switching weapons and hands, to exercise dual wielding" );
+
+static const char* botMeleeWeapons[] = { "weapon_sword", "weapon_mace", "weapon_fists" };
+
+bool idPlayer::BotWeaponIsMelee( int slot ) const
+{
+	if( slot < 0 || slot >= MAX_WEAPONS )
+	{
+		return false;
+	}
+	const char* name = spawnArgs.GetString( va( "def_weapon%d", slot ) );
+	for( int i = 0; i < sizeof( botMeleeWeapons ) / sizeof( botMeleeWeapons[0] ); i++ )
+	{
+		if( idStr::Icmp( name, botMeleeWeapons[i] ) == 0 )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool idPlayer::BotCanSee( const idPlayer* other ) const
+{
+	trace_t tr;
+	const idVec3 start = GetEyePosition();
+	const idVec3 targets[2] = { other->GetEyePosition(), other->GetPhysics()->GetOrigin() + idVec3( 0.0f, 0.0f, 32.0f ) };
+	for( int i = 0; i < 2; i++ )
+	{
+		gameLocal.clip.TracePoint( tr, start, targets[i], MASK_SOLID, this );
+		if( tr.fraction >= 1.0f )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+idPlayer* idPlayer::BotFindEnemy( float& distance )
+{
+	idPlayer* best = NULL;
+	distance = idMath::INFINITUM;
+	for( int i = 0; i < gameLocal.numClients; i++ )
+	{
+		idEntity* ent = gameLocal.entities[ i ];
+		if( ent == NULL || ent == this || !ent->IsType( idPlayer::Type ) )
+		{
+			continue;
+		}
+		idPlayer* other = static_cast<idPlayer*>( ent );
+		if( other->spectating || other->health <= 0 || other->IsHidden() )
+		{
+			continue;
+		}
+		if( gameLocal.gameType == GAME_TDM && other->team == team )
+		{
+			continue;
+		}
+		const float d = ( other->GetPhysics()->GetOrigin() - GetPhysics()->GetOrigin() ).LengthFast();
+		// the current target stays preferred a little, so bots don't flicker between enemies
+		const float score = ( other == botEnemy.GetEntity() ) ? d * 0.7f : d;
+		if( score < distance && BotCanSee( other ) )
+		{
+			best = other;
+			distance = score;
+		}
+	}
+	if( best != NULL )
+	{
+		distance = ( best->GetPhysics()->GetOrigin() - GetPhysics()->GetOrigin() ).LengthFast();
+	}
+	return best;
+}
+
+void idPlayer::BotChangeWeapons( usercmd_t& cmd )
+{
+	if( !bot_weaponSwitch.GetBool() || gameLocal.time < botNextWeaponTime )
+	{
+		return;
+	}
+	botNextWeaponTime = gameLocal.time + gameLocal.random.RandomInt( 8000 ) + 7000;
+
+	static const int rightChoices[] = { IMPULSE_2, IMPULSE_5, IMPULSE_5, IMPULSE_7, IMPULSE_4, IMPULSE_11 };	// pistol, machinegun, grenade, sword, mace
+	static const int leftChoices[] = { IMPULSE_LEFT_0 + 2, IMPULSE_LEFT_0 + 4, IMPULSE_LEFT_0 + 11, IMPULSE_LEFT_EMPTY };
+	const float r = gameLocal.random.RandomFloat();
+	int impulse;
+	if( r < 0.5f )
+	{
+		impulse = rightChoices[ gameLocal.random.RandomInt( sizeof( rightChoices ) / sizeof( rightChoices[0] ) ) ];
+	}
+	else if( r < 0.85f )
+	{
+		impulse = leftChoices[ gameLocal.random.RandomInt( sizeof( leftChoices ) / sizeof( leftChoices[0] ) ) ];
+	}
+	else
+	{
+		impulse = IMPULSE_SWAP_HANDS;
+	}
+	cmd.impulse = impulse;
+	cmd.impulseSequence = ++botImpulseSequence;
+}
+
+void idPlayer::BotThink( usercmd_t& cmd )
+{
+	cmd = usercmd;
+	cmd.forwardmove = 0;
+	cmd.rightmove = 0;
+	cmd.buttons = 0;
+	cmd.impulse = 0;
+	cmd.impulseSequence = usercmd.impulseSequence;
+	cmd.clientGameMilliseconds = gameLocal.time;
+	cmd.serverGameMilliseconds = gameLocal.time;
+
+	// dead or waiting to join: tap fire to (re)spawn
+	if( spectating || health <= 0 )
+	{
+		if( ( gameLocal.time / 500 ) & 1 )
+		{
+			cmd.buttons |= BUTTON_ATTACK;
+		}
+		botEnemy = NULL;
+		botLastSeenTime = 0;
+		botAim.Set( 0.0f, 0.0f, 0.0f );
+		return;
+	}
+	if( botAim.yaw == 0.0f && botAim.pitch == 0.0f )
+	{
+		// just spawned: start from where the spawn point faces
+		botAim = viewAngles;
+		botAim.roll = 0.0f;
+		botWanderYaw = viewAngles.yaw;
+		if( botAim.yaw == 0.0f )
+		{
+			botAim.yaw = 0.01f;
+		}
+	}
+
+	const int skill = bot_skill.GetInteger();
+	const idVec3 origin = GetPhysics()->GetOrigin();
+	float enemyDist = 0.0f;
+	idPlayer* enemy = BotFindEnemy( enemyDist );
+	botEnemy = enemy;
+
+	const bool rightMelee = BotWeaponIsMelee( currentWeapon );
+	const bool leftMelee = BotWeaponIsMelee( currentWeaponLeft );
+	const bool leftGun = ( currentWeaponLeft >= 0 && !leftMelee );
+	const bool allMelee = rightMelee && ( currentWeaponLeft < 0 || leftMelee );
+
+	idAngles wantAim = botAim;
+	float wantForward = 0.0f;
+	float wantRight = 0.0f;
+
+	if( enemy != NULL )
+	{
+		botLastSeenPos = enemy->GetPhysics()->GetOrigin();
+		botLastSeenTime = gameLocal.time;
+
+		// aim at the chest, with some wobble that shrinks with skill
+		if( gameLocal.time > botAimJitterTime )
+		{
+			const float spread = ( 4 - skill ) * 2.0f;
+			botAimJitter.Set( gameLocal.random.CRandomFloat() * spread, gameLocal.random.CRandomFloat() * spread );
+			botAimJitterTime = gameLocal.time + 300 + gameLocal.random.RandomInt( 400 );
+		}
+		const idVec3 target = enemy->GetPhysics()->GetOrigin() + idVec3( 0.0f, 0.0f, 48.0f ) + enemy->GetPhysics()->GetLinearVelocity() * 0.08f;
+		wantAim = ( target - GetEyePosition() ).ToAngles();
+		wantAim.pitch += botAimJitter.x;
+		wantAim.yaw += botAimJitter.y;
+
+		const float aimError = idMath::Fabs( idMath::AngleNormalize180( wantAim.yaw - botAim.yaw ) ) + idMath::Fabs( idMath::AngleNormalize180( wantAim.pitch - botAim.pitch ) );
+
+		// melee: charge in. guns: hold a middle distance
+		if( allMelee || ( rightMelee && enemyDist < 300.0f ) )
+		{
+			wantForward = 127.0f;
+		}
+		else if( enemyDist > 500.0f )
+		{
+			wantForward = 127.0f;
+		}
+		else if( enemyDist < 180.0f )
+		{
+			wantForward = -127.0f;
+		}
+
+		// strafe from side to side
+		if( gameLocal.time > botStrafeChangeTime )
+		{
+			botStrafeDir = gameLocal.random.RandomInt( 3 ) - 1;
+			botStrafeChangeTime = gameLocal.time + 400 + gameLocal.random.RandomInt( 1200 );
+		}
+		wantRight = botStrafeDir * 127.0f;
+
+		if( !bot_passive.GetBool() && aimError < 15.0f )
+		{
+			const float meleeRange = 85.0f;
+			if( rightMelee ? enemyDist < meleeRange : true )
+			{
+				cmd.buttons |= BUTTON_ATTACK;
+			}
+			if( currentWeaponLeft >= 0 && ( leftGun || enemyDist < meleeRange ) )
+			{
+				cmd.buttons |= BUTTON_ATTACK2;
+			}
+		}
+	}
+	else
+	{
+		// head for where an enemy was last seen, otherwise wander and bounce off walls
+		if( gameLocal.time - botLastSeenTime < 4000 && ( botLastSeenPos - origin ).LengthFast() > 64.0f )
+		{
+			botWanderYaw = ( botLastSeenPos - origin ).ToYaw();
+		}
+		else
+		{
+			trace_t tr;
+			const idVec3 eye = origin + idVec3( 0.0f, 0.0f, 40.0f );
+			gameLocal.clip.TracePoint( tr, eye, eye + idAngles( 0.0f, botWanderYaw, 0.0f ).ToForward() * 96.0f, MASK_PLAYERSOLID, this );
+			if( tr.fraction < 1.0f )
+			{
+				botWanderYaw += ( gameLocal.random.RandomInt( 2 ) ? 1.0f : -1.0f ) * ( 60.0f + gameLocal.random.RandomFloat() * 120.0f );
+			}
+		}
+		wantAim.Set( 0.0f, botWanderYaw, 0.0f );
+		wantForward = 127.0f;
+	}
+
+	// unstick: if we wanted to move but barely did, turn somewhere new and jump
+	if( gameLocal.time - botLastMoveCheck > 800 )
+	{
+		if( ( wantForward != 0.0f || wantRight != 0.0f ) && ( origin - botLastPos ).LengthFast() < 16.0f )
+		{
+			botWanderYaw += 90.0f + gameLocal.random.RandomFloat() * 180.0f;
+			botJumpUntil = gameLocal.time + 300;
+			botStrafeDir = -botStrafeDir;
+		}
+		botLastPos = origin;
+		botLastMoveCheck = gameLocal.time;
+	}
+	if( gameLocal.time < botJumpUntil )
+	{
+		cmd.buttons |= BUTTON_JUMP;
+	}
+
+	// turn toward where we want to look at a limited speed
+	const float turnRate = ( 220.0f + skill * 140.0f ) * MS2SEC( gameLocal.time - gameLocal.previousTime );
+	const float dYaw = idMath::AngleNormalize180( wantAim.yaw - botAim.yaw );
+	const float dPitch = idMath::AngleNormalize180( wantAim.pitch - botAim.pitch );
+	botAim.yaw += idMath::ClampFloat( -turnRate, turnRate, dYaw );
+	botAim.pitch = idMath::ClampFloat( -80.0f, 80.0f, botAim.pitch + idMath::ClampFloat( -turnRate, turnRate, dPitch ) );
+	botAim.roll = 0.0f;
+	for( int i = 0; i < 3; i++ )
+	{
+		cmd.angles[i] = ANGLE2SHORT( botAim[i] - deltaViewAngles[i] );
+	}
+
+	cmd.forwardmove = ( signed char )wantForward;
+	cmd.rightmove = ( signed char )wantRight;
+
+	BotChangeWeapons( cmd );
+}
+
 idCVar g_testAttack( "g_testAttack", "0", CVAR_GAME | CVAR_INTEGER | CVAR_CHEAT, "developer testing: hold fire for the local player (1 = right hand, 2 = left hand, 3 = both)" );
 
 void idPlayer::UpdateWeapon()

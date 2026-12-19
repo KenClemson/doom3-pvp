@@ -75,7 +75,7 @@ const int DEATH_VOLUME = 15;			// volume at death
 const int SAVING_THROW_TIME = 5000;		// maximum one "saving throw" every five seconds
 
 const int ASYNC_PLAYER_INV_AMMO_BITS = idMath::BitsForInteger( 3000 );
-const int ASYNC_PLAYER_INV_CLIP_BITS = -7;								// -7 bits to cover the range [-1, 60]
+const int ASYNC_PLAYER_INV_CLIP_BITS = -10;							// doom3-pvp: -10 bits covers [-1, 511] (was -7, [-1, 63]); the rapid-fire clips go up to 150
 
 enum gameExpansionType_t
 {
@@ -344,6 +344,30 @@ public:
 
 	idEntityPtr<idWeapon>	weapon;
 	idEntityPtr<idWeapon>	weaponLeft;			// dual-wield: the weapon in the left hand, fired with BUTTON_ATTACK2
+
+	// doom3-pvp test bots: a server-side player whose usercmds come from BotThink instead of the network
+	bool					isBot;
+	void					BotThink( usercmd_t& cmd );
+private:
+	idEntityPtr<idPlayer>	botEnemy;
+	idVec3					botLastSeenPos;
+	int						botLastSeenTime;
+	idAngles				botAim;
+	float					botWanderYaw;
+	idVec3					botLastPos;
+	int						botLastMoveCheck;
+	int						botStrafeDir;
+	int						botStrafeChangeTime;
+	int						botNextWeaponTime;
+	int						botJumpUntil;
+	int						botImpulseSequence;
+	idVec2					botAimJitter;
+	int						botAimJitterTime;
+	idPlayer*				BotFindEnemy( float& distance );
+	bool					BotCanSee( const idPlayer* other ) const;
+	bool					BotWeaponIsMelee( int slot ) const;
+	void					BotChangeWeapons( usercmd_t& cmd );
+public:
 	idMenuHandler_HUD* 		hudManager;
 	idMenuScreen_HUD* 		hud;
 	idMenuHandler_PDA* 		pdaMenu;

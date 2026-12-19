@@ -231,6 +231,17 @@ void idGameLocal::SyncPlayersWithLobbyUsers( bool initial )
 
 		common->UpdateLevelLoadPacifier();
 
+		// doom3-pvp test bots have no connection to send anything to
+		const bool isBot = lobby.GetLobbyUserIsBot( lobbyUserID );
+		if( entities[ freePlayerDataIndex ] != NULL && entities[ freePlayerDataIndex ]->IsType( idPlayer::Type ) )
+		{
+			static_cast<idPlayer*>( entities[ freePlayerDataIndex ] )->isBot = isBot;
+		}
+		if( isBot )
+		{
+			continue;
+		}
+
 		ServerWriteInitialReliableMessages( freePlayerDataIndex, lobbyUserID );
 	}
 }

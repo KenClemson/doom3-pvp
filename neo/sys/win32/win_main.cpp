@@ -280,6 +280,15 @@ void Sys_Error( const char* error, ... )
 	Conbuf_AppendText( text );
 	Conbuf_AppendText( "\n" );
 
+	// doom3-pvp: also write the error and where it came from to RBDoom3BFG-crash.txt
+	{
+		extern void Win_WriteCrashReport( const char* header, CONTEXT* contextRecord );
+		CONTEXT errorContext;
+		RtlCaptureContext( &errorContext );
+		idStr header = va( "ERROR: %s\n", text );
+		Win_WriteCrashReport( header.c_str(), &errorContext );
+	}
+
 	Win_SetErrorText( text );
 	Sys_ShowConsole( 1, true );
 
@@ -2159,7 +2168,7 @@ doom3-pvp: on a crash, write the call stack to RBDoom3BFG-crash.txt next to the 
 #include <dbghelp.h>
 #pragma comment( lib, "dbghelp.lib" )
 
-static LONG WINAPI Win_CrashFilter( EXCEPTION_POINTERS* info )
+void Win_WriteCrashReport( const char* header, CONTEXT* contextRecord )
 {
 	char path[ MAX_PATH ];
 	GetModuleFileNameA( NULL, path, sizeof( path ) );
@@ -2175,20 +2184,18 @@ static LONG WINAPI Win_CrashFilter( EXCEPTION_POINTERS* info )
 
 	char line[ 1024 ];
 	const HMODULE exeBase = GetModuleHandleA( NULL );
-	sprintf_s( line, sizeof( line ), "CRASH: exception 0x%08X at address %p (exe base %p)\n",
-			   ( unsigned int )info->ExceptionRecord->ExceptionCode, info->ExceptionRecord->ExceptionAddress, ( void* )exeBase );
 	if( f )
 	{
-		fputs( line, f );
+		fputs( header, f );
 	}
-	OutputDebugStringA( line );
+	OutputDebugStringA( header );
 
 	HANDLE process = GetCurrentProcess();
 	HANDLE thread = GetCurrentThread();
 	SymSetOptions( SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS );
 	SymInitialize( process, NULL, TRUE );
 
-	CONTEXT context = *info->ContextRecord;
+	CONTEXT context = *contextRecord;
 	STACKFRAME64 frame = {};
 	frame.AddrPC.Offset = context.Rip;
 	frame.AddrPC.Mode = AddrModeFlat;
@@ -2233,6 +2240,14 @@ static LONG WINAPI Win_CrashFilter( EXCEPTION_POINTERS* info )
 	{
 		fclose( f );
 	}
+}
+
+static LONG WINAPI Win_CrashFilter( EXCEPTION_POINTERS* info )
+{
+	char header[ 256 ];
+	sprintf_s( header, sizeof( header ), "CRASH: exception 0x%08X at address %p (exe base %p)\n",
+			   ( unsigned int )info->ExceptionRecord->ExceptionCode, info->ExceptionRecord->ExceptionAddress, ( void* )GetModuleHandleA( NULL ) );
+	Win_WriteCrashReport( header, info->ContextRecord );
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
