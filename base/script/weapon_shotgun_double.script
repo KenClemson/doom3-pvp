@@ -40,6 +40,7 @@ weapon_shotgun_double.script
 object weapon_shotgun_double : weapon_base {
 
 	float		next_attack;
+	float		fire_rate;		// rapidfire: seconds between shots, from the def's "fireRate" key
 
 	void		init();
 
@@ -57,6 +58,10 @@ object weapon_shotgun_double : weapon_base {
 
 void weapon_shotgun_double::init() {
 	next_attack = 0;
+	fire_rate	= getFloatKey( "fireRate" );
+	if ( fire_rate <= 0 ) {
+		fire_rate = SHOTGUN_DOUBLE_FIRERATE;
+	}
 
 	weaponState( "Raise", 0 );
 }
@@ -159,7 +164,7 @@ void weapon_shotgun_double::Fire() {
 	}
 
 
-	next_attack = sys.getTime() + SHOTGUN_DOUBLE_FIRERATE;
+	next_attack = sys.getTime() + fire_rate;
 
 	launchProjectilesEllipse( SHOTGUN_CENTER_PROJECTILES, SHOTGUN_CENTER_WIDTH, SHOTGUN_CENTER_HEIGHT, 0, 1.0 );
 	launchProjectilesEllipse( SHOTGUN_BIG_PROJECTILES, SHOTGUN_BIG_WIDTH, SHOTGUN_BIG_HEIGHT, 0, 1.0 );

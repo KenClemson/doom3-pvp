@@ -19,7 +19,8 @@ weapon_machinegun.script
 object weapon_machinegun : weapon_base {
 	float		next_attack;
 	float		spread;
-	
+	float		fire_rate;		// rapidfire: seconds between shots, from the def's "fireRate" key
+
 	void		init();
 	
 	void		Lower();
@@ -33,6 +34,10 @@ object weapon_machinegun : weapon_base {
 void weapon_machinegun::init() {
 	next_attack = 0;
 	spread		= getFloatKey( "spread" );
+	fire_rate	= getFloatKey( "fireRate" );
+	if ( fire_rate <= 0 ) {
+		fire_rate = MACHINEGUN_FIRERATE;
+	}
 	weaponState( "Raise", 0 );
 }
 
@@ -99,7 +104,7 @@ void weapon_machinegun::Fire() {
 	float ammoClip;
 	float currentTime;
 	
-	next_attack = sys.getTime() + MACHINEGUN_FIRERATE;
+	next_attack = sys.getTime() + fire_rate;
 	
 	ammoClip = ammoInClip();
 	if ( ammoClip == MACHINEGUN_LOWAMMO ) {

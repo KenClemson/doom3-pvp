@@ -20,7 +20,8 @@ weapon_rocketlauncher.script
 object weapon_rocketlauncher : weapon_base {
 	float		next_attack;
 	float		spread;
-	
+	float		fire_rate;		// rapidfire: seconds between shots, from the def's "fireRate" key
+
 	string		skin_invisible;
 	
 	void		init();
@@ -38,6 +39,10 @@ void weapon_rocketlauncher::init() {
 	next_attack		= 0;
 	spread			= getFloatKey( "spread" );
 	skin_invisible	= getKey( "skin_invisible" );
+	fire_rate		= getFloatKey( "fireRate" );
+	if ( fire_rate <= 0 ) {
+		fire_rate = ROCKETLAUNCHER_FIREDELAY;
+	}
 	weaponState( "Raise", 0 );
 }
 
@@ -123,16 +128,23 @@ void weapon_rocketlauncher::Idle() {
 void weapon_rocketlauncher::Fire() {
 	float ammoClip;
 	
-	next_attack = sys.getTime() + ROCKETLAUNCHER_FIREDELAY;
-	
+	next_attack = sys.getTime() + fire_rate;
+
 	ammoClip = ammoInClip();
 	if ( ammoClip == ROCKETLAUNCHER_LOWAMMO ) {
 		startSound( "snd_lowammo", SND_CHANNEL_ITEM, true );
 	}
-	
+
 	launchProjectiles( ROCKETLAUNCHER_NUMPROJECTILES, spread, 0, 1.0, 1.0 );
 	playAnim( ANIMCHANNEL_ALL, "fire" );
-	waitUntil( animDone( ANIMCHANNEL_ALL, ROCKETLAUNCHER_FIRE_TO_IDLE ) );
+	// rapidfire: holding the trigger can cut the fire animation short and shoot again
+	while( !animDone( ANIMCHANNEL_ALL, ROCKETLAUNCHER_FIRE_TO_IDLE ) ) {
+		if ( ( sys.getTime() >= next_attack ) && WEAPON_ATTACK && ( ammoInClip() > 0 ) ) {
+			UpdateSkin();
+			weaponState( "Fire", 0 );
+		}
+		waitFrame();
+	}
 	UpdateSkin();
 	weaponState( "Idle", ROCKETLAUNCHER_FIRE_TO_IDLE );
 }

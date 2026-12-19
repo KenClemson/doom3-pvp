@@ -19,7 +19,8 @@ weapon_plasmagun.script
 object weapon_plasmagun : weapon_base {
 	float		next_attack;
 	float		spread;
-	
+	float		fire_rate;		// rapidfire: seconds between shots, from the def's "fireRate" key
+
 	void		init();
 	
 	void		Lower();
@@ -33,6 +34,10 @@ object weapon_plasmagun : weapon_base {
 void weapon_plasmagun::init() {
 	next_attack = 0;
 	spread		= getFloatKey( "spread" );
+	fire_rate	= getFloatKey( "fireRate" );
+	if ( fire_rate <= 0 ) {
+		fire_rate = PLASMAGUN_FIRERATE;
+	}
 	weaponState( "Raise", 0 );
 }
 
@@ -98,7 +103,7 @@ void weapon_plasmagun::Fire() {
 	float ammoClip;
 	float currentTime;
 	
-	next_attack = sys.getTime() + PLASMAGUN_FIRERATE;
+	next_attack = sys.getTime() + fire_rate;
 	
 	ammoClip = ammoInClip();
 	if ( ammoClip == PLASMAGUN_LOWAMMO ) {

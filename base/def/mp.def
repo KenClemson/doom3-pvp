@@ -192,8 +192,21 @@ entityDef moveable_item_chainsaw_mp {
 	"inherit"			"moveable_item_chainsaw"
 }
 
+/*
+	RAPIDFIRE MOD
+	All rapid-fire tuning lives in the *_mp defs below, on lines marked "rapidfire".
+	"fireRate" = seconds between shots (read by the weapon scripts; single player keeps its old speeds).
+	"flashTime" = how long each muzzle flash light stays on; short values strobe at high fire rates.
+*/
+
 entityDef weapon_pistol_mp {
 	"inherit"			"weapon_pistol"
+	"fireRate"			"0.12"			// rapidfire: was 0.4
+	"clipSize"			"30"			// rapidfire: was 12
+	"flashRadius"		"200"			// rapidfire: bigger, brighter, shorter muzzle flash
+	"flashColor"		"1.4 1.1 0.6"
+	"flashTime"			"0.08"
+	"recoilAngles"		"-1.5 0 0"		// rapidfire: a bit more kick
 }
 
 entityDef projectile_bullet_pistol_mp {
@@ -203,6 +216,8 @@ entityDef projectile_bullet_pistol_mp {
 	"mass"				"1"				// lower mass because of the high velocity
 	"tracers"			"0"				// no tracers in MP
 	"push"				"0"				// no additional push in MP
+	"model_smokespark"	"cgsmokeandspark.prt"	// rapidfire: chunkier impact sparks
+	"decal_size"		"14"			// rapidfire: was 10
 }
 
 entityDef moveable_item_pistol_mp {
@@ -211,8 +226,14 @@ entityDef moveable_item_pistol_mp {
 
 entityDef weapon_shotgun_mp {
 	"inherit"			"weapon_shotgun"
-	"inv_ammo_shells"	"8"
+	"inv_ammo_shells"	"16"			// rapidfire: was 8
 	"spread"			"11"
+	"fireRate"			"0.4"			// rapidfire: was 1.333
+	"clipSize"			"16"			// rapidfire: was 8
+	"flashRadius"		"320"			// rapidfire: big blast of light
+	"flashColor"		"1.6 1.2 0.6"
+	"flashTime"			"0.12"
+	"recoilAngles"		"-3 0 0"		// rapidfire: was -1
 }
 
 entityDef projectile_bullet_shotgun_mp {
@@ -222,6 +243,7 @@ entityDef projectile_bullet_shotgun_mp {
 	"mass"				"0.5"			// lower mass because of the high velocity
 	"tracers"			"0"				// no tracers in MP
 	"push"				"0"				// no additional push in MP
+	"decal_size"		"14"			// rapidfire: was 10
 }
 
 entityDef moveable_item_shotgun_mp {
@@ -231,7 +253,12 @@ entityDef moveable_item_shotgun_mp {
 entityDef weapon_machinegun_mp {
 	"inherit"			"weapon_machinegun"
 	"spread"			"1"
-	"inv_ammo_clip"		"60"
+	"inv_ammo_clip"		"120"			// rapidfire: was 60
+	"fireRate"			"0.04"			// rapidfire: was 0.1 (25 shots a second)
+	"clipSize"			"120"			// rapidfire: was 60
+	"flashRadius"		"240"			// rapidfire: strobing muzzle flash
+	"flashColor"		"1.4 1.1 0.6"
+	"flashTime"			"0.04"
 }
 
 entityDef projectile_bullet_machinegun_mp {
@@ -241,6 +268,8 @@ entityDef projectile_bullet_machinegun_mp {
 	"mass"				"0.5"				// lower mass because of the high velocity
 	"tracers"			"0"				// no tracers in MP
 	"push"				"0"				// no additional push in MP
+	"model_smokespark"	"cgsmokeandspark.prt"	// rapidfire: chunkier impact sparks
+	"decal_size"		"14"			// rapidfire: was 10
 }
 
 entityDef moveable_item_machinegun_mp {
@@ -250,7 +279,12 @@ entityDef moveable_item_machinegun_mp {
 entityDef weapon_chaingun_mp {
 	"inherit"			"weapon_chaingun"
 	"spread"			"1"
-	"inv_ammo_belt"		"60"
+	"inv_ammo_belt"		"150"			// rapidfire: was 60
+	"fireRate"			"0.05"			// rapidfire: was 8 shots/sec, now 20
+	"clipSize"			"150"			// rapidfire: was 60
+	"flashRadius"		"320"			// rapidfire: was 220, strobing
+	"flashColor"		"1.5 1.1 0.6"
+	"flashTime"			"0.04"
 }
 
 entityDef projectile_chaingunbullet_mp {
@@ -282,8 +316,12 @@ entityDef moveable_item_grenades_mp {
 
 entityDef weapon_plasmagun_mp {
 	"inherit"			"weapon_plasmagun"
-	"inv_ammo_cells"	"30"
-	"clipSize"			"30"
+	"inv_ammo_cells"	"60"			// rapidfire: was 30
+	"clipSize"			"60"			// rapidfire: was 30
+	"fireRate"			"0.05"			// rapidfire: was 0.125 (20 shots a second)
+	"flashRadius"		"200"			// rapidfire: bright blue strobe
+	"flashColor"		"0.3 1.2 1.6"
+	"flashTime"			"0.05"
 }
 
 entityDef projectile_plasmablast_mp {
@@ -291,7 +329,7 @@ entityDef projectile_plasmablast_mp {
 	"mins"				"-4 -4 -4"
 	"maxs"				"4 4 4"
 	"push"				"0"				// no additional push in MP
-	"smoke_fly"			""	// particle effect while in the air
+	"smoke_fly"			"plasmatrail.prt"	// rapidfire: trail back on (was "" in MP)
 }
 
 entityDef moveable_item_plasmagun_mp {
@@ -301,6 +339,11 @@ entityDef moveable_item_plasmagun_mp {
 entityDef weapon_rocketlauncher_mp {
 	"inherit"			"weapon_rocketlauncher"
 	"model"				"models/weapons/rocketlauncher/mp_rocketlauncher.lwo"
+	"fireRate"			"0.35"			// rapidfire: was 1
+	"clipSize"			"10"			// rapidfire: was 5
+	"flashRadius"		"260"			// rapidfire: bigger launch flash
+	"flashColor"		"1.6 1.1 0.5"
+	"flashTime"			"0.15"
 }
 
 entityDef projectile_rocket_mp {
